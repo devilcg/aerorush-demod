@@ -75,5 +75,5 @@ def test_diversity_selection_recovers_content():
     assert f.meta["diversity"]["picked"] in (0, 1)
     # the picked lane must have at least as many good lines as the other
     d = f.meta["diversity"]
-    assert max(d["lane0_good"], d["lane1_good"]) == (d["lane0_good"] if d["picked"] == 0 else d["lane1_good"])
+    assert max(d["lane0_coh"], d["lane1_coh"]) == (d["lane0_coh"] if d["picked"] == 0 else d["lane1_coh"])
     assert f.luma.std() > 0.05

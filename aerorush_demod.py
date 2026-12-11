@@ -51,6 +51,7 @@ class DemodConfig:
     use_pll: bool = False                  # PLL FM demod vs. simple discriminator (discriminator here)
     out_width: int = 640                   # active-line resample width
     subcarrier: float = 3_579_545.0        # NTSC colour subcarrier
+    coherence_min: float = 0.30            # field coherence below this = dead/garbage (conservative usable flag)
 
 
 @dataclass
@@ -76,6 +77,17 @@ def _fir_notch(x, fs, f0, bw, n=63):
     bp = 2 * (bw / fs) * np.sinc(2 * (bw / fs) * t) * np.cos(2 * np.pi * f0 / fs * t) * np.hanning(n)
     imp = np.zeros(n, np.float32); imp[(n - 1) // 2] = 1.0
     return np.convolve(x, imp - bp, mode="same").astype(np.float32)
+
+
+def _field_coherence(rows):
+    """Mean correlation between adjacent scan lines — how vertically coherent the picture is.
+    A live antenna's field is 0.5-0.9; a dead/overloaded chain is near zero."""
+    if rows is None or len(rows) < 3:
+        return 0.0
+    a = rows[1:] - rows[1:].mean(axis=1, keepdims=True)
+    b = rows[:-1] - rows[:-1].mean(axis=1, keepdims=True)
+    den = np.sqrt((a * a).sum(axis=1) * (b * b).sum(axis=1)) + 1e-9
+    return float(np.mean((a * b).sum(axis=1) / den))
 
 
 def _deemphasis(x, fs, tau_us):
@@ -160,18 +172,20 @@ def decode_fields(cvbs: "np.ndarray", sync: dict, cfg: DemodConfig) -> Iterator[
     sh = np.array([m[1] for m in meas if m is not None], np.float32)
     msh = float(np.median(sh)) if sh.size else 1.0
 
-    # quality gate + flywheel coast: a bad line is replaced by the last good one (no flashing garbage row)
-    rows = []; last_good = None; n_good = 0; n_coast = 0
+    # Per-line sync-height gate, then flywheel coast (a bad line is replaced by the last good one, so no
+    # flashing garbage row). A clean line's sync pulse is a consistent depth; a dropout/noise line is not.
+    # (FM clicks are already clipped in fm_demodulate; sharp picture edges are not "clicks", so the click
+    #  count is kept in meta for information only, not gated on. Per-line *video* gating is a later stage:
+    #  vertical correlation does not separate a herringbone-garbage line from real content, since the
+    #  herringbone is itself vertically periodic.)
+    rows = []; good_rows = []; last_good = None; n_good = 0; n_coast = 0
     for m in meas:
-        # gate on sync height: a clean line's sync pulse is a consistent depth; a dropout/noise line is not.
-        # (FM clicks are already clipped in fm_demodulate; sharp picture edges are not "clicks", so we do not
-        #  gate on the click count — it is kept in meta for information only.)
-        good = m is not None and (0.6 * msh <= m[1] <= 1.6 * msh)
-        if good:
+        sync_ok = m is not None and (0.6 * msh <= m[1] <= 1.6 * msh)
+        if sync_ok:
             s0 = m[0]
             black = np.median(luma_src[s0 + bp0:s0 + bp1])
             last_good = np.interp(xs, idx, luma_src[s0 + a0:s0 + a1] - black)
-            rows.append(last_good); n_good += 1
+            rows.append(last_good); good_rows.append(last_good); n_good += 1
         elif last_good is not None:
             rows.append(last_good); n_coast += 1
         # else: no good line yet — skip leading garbage
@@ -180,10 +194,18 @@ def decode_fields(cvbs: "np.ndarray", sync: dict, cfg: DemodConfig) -> Iterator[
     y = np.asarray(rows, np.float32)
     blk = np.percentile(y, 4); wht = np.percentile(y, 99)
     y = np.clip((y - blk) / (wht - blk + 1e-6), 0, 1).astype(np.float32)
+    # Field coherence = mean correlation between adjacent *good* scan lines (coasted duplicates would
+    # read as 1.0 and inflate it, so they are excluded). A live antenna's picture is vertically coherent
+    # (~0.5-0.9); a dead/overloaded chain is near zero. Used to pick the better antenna in diversity, and
+    # as a conservative usability flag (threshold only catches the obviously dead captures, not a
+    # herringbone capture like s4_3 that is coherent but not real video — that needs a later stage).
+    coh = _field_coherence(np.asarray(good_rows, np.float32)) if len(good_rows) >= 3 else 0.0
+    usable = coh >= cfg.coherence_min
     yield Field(luma=y, t=0.0, chroma=None,
                 meta={"lines": len(rows), "good": n_good, "coasted": n_coast,
+                      "coherence": coh, "usable": bool(usable),
                       "spl": sync["spl"], "color": False,
-                      "note": "monochrome; per-line quality gate + flywheel coast"})
+                      "note": "monochrome; sync-height gate + flywheel coast"})
 
 
 def demodulate(iq_source: "Iterator[np.ndarray]", cfg: Optional[DemodConfig] = None) -> Iterator[Field]:
@@ -213,16 +235,18 @@ def read_iq_pair(path: str):
 
 def demodulate_diversity(lane0: "np.ndarray", lane1: "np.ndarray",
                          cfg: Optional[DemodConfig] = None) -> Optional[Field]:
-    """Two-antenna diversity *selection*: decode each lane, keep the field with more good lines.
+    """Two-antenna diversity *selection*: decode each lane, keep the field with the higher vertical
+    coherence (the live antenna — sync-line count alone is fooled by a coherent-looking garbage chain).
     (A first, simple diversity; true per-line MRC combining is a later roadmap stage.)"""
     cfg = cfg or DemodConfig()
     fa = next(demodulate(iter([lane0]), cfg), None)
     fb = next(demodulate(iter([lane1]), cfg), None)
-    ga = fa.meta["good"] if fa else -1
-    gb = fb.meta["good"] if fb else -1
-    best = fa if ga >= gb else fb
+    ca = fa.meta["coherence"] if fa else -1.0
+    cb = fb.meta["coherence"] if fb else -1.0
+    best = fa if ca >= cb else fb
     if best is not None:
-        best.meta["diversity"] = {"lane0_good": ga, "lane1_good": gb, "picked": 0 if ga >= gb else 1}
+        best.meta["diversity"] = {"lane0_coh": round(ca, 3), "lane1_coh": round(cb, 3),
+                                  "picked": 0 if ca >= cb else 1}
     return best
 
 

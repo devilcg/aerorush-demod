@@ -18,6 +18,15 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.3 — 2026-12-11
+- **Field coherence metric** (`_field_coherence`): mean correlation between adjacent *good* scan lines
+  (coasted duplicates excluded so it is not inflated). Live antenna ~0.5-0.9, dead/overloaded chain ~0.1.
+- **Diversity now selects by coherence**, not sync-line count — sync count is fooled by a coherent-looking
+  garbage chain. Correctly picks the live antenna: t_a0c lane1 (0.58 vs 0.16), b5_0c lane1 (0.61 vs 0.09).
+- **Conservative usability flag** (`meta["usable"]`, coherence >= 0.30): flags obviously dead captures.
+  Known gap: a herringbone capture (s4_3, coh ~0.49) is coherent but not real video — separating that
+  needs a spectral/texture test (later).
+
 ## v0.2 — 2026-12-11
 - **Per-line quality gate** (sync-pulse height band) + **flywheel coast** (a rejected line is replaced
   by the last good one, so no flashing garbage row). On clean captures ~all lines pass; on an unusable
