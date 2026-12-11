@@ -18,6 +18,12 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.13 — 2026-12-11  (CHARACTERIZATION)
+- **Noise-robustness characterization** (`docs/CHARACTERIZATION.md` + chart): picture correlation vs
+  SNR on synthetic ground truth. Excellent (corr > 0.95) to ~8 dB SNR, watchable (~0.82) at 6 dB, and
+  the `usable` flag flips off around 3 dB — the decoder declares NO SIGNAL right where the picture stops
+  being watchable. Confirms graceful degradation and that coherence tracks real accuracy.
+
 ## v0.12 — 2026-12-11  (PER-LINE DIVERSITY)
 - **Per-line two-antenna diversity** (`demodulate_diversity_perline`): share one line grid across the two
   lanes, then per scan line take the quieter antenna by a **noise-residual metric** (row minus its
