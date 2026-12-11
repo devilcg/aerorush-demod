@@ -64,6 +64,22 @@ Run the tests (needs the recorded I/Q under `data/` or `demod/data/`):
 python -m pytest -q
 ```
 
+## Credits (reused software)
+
+Our decoder, synthesiser, Android app and UI are our own. The USB SDR backend for the standalone app
+(`android/`) reuses, with attribution, an existing GPL stack to bring up and stream the RTL8812BU — we
+don't re-implement the chip (see `docs/SDR-INTEGRATION.md`):
+
+- **wifi-sdr** — Realtek 88x2 as raw-IQ receiver. © its authors (gilankpam), GPL-2.0-only.
+  https://github.com/gilankpam/wifi-sdr (pinned: `sdr/wifi-sdr` submodule)
+- **devourer** — userspace Realtek bring-up/tuning driver. GPL-2.0-only.
+  https://github.com/snokvist/devourer
+- **libusb** — USB access. LGPL-2.1. https://github.com/libusb/libusb
+
+Linking these makes the SDR-enabled APK **GPL-2.0-only**. Our own sources remain GPL-2.0-or-later.
+
+---
+
 By **AERORUSH FPV** (Cheonan · Asan FPV drone team). GPL-2.0-or-later.
 
 > Independent, unofficial project. Not made, endorsed or supported by DJI. "DJI" and "DJI Goggles" are

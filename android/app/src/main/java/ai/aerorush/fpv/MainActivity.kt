@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var settings: Settings
     private lateinit var view: DecoderView
     private val synthetic = SyntheticRadioSource()
+    private var usbSource: UsbSdrSource? = null
     private lateinit var menu: ScrollView
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
@@ -98,7 +99,8 @@ class MainActivity : Activity() {
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(10)) }
         tabs.addView(tabButton("SIGNAL", 0))
         tabs.addView(tabButton("PICTURE", 1))
-        tabs.addView(tabButton("ABOUT", 2))
+        tabs.addView(tabButton("SOURCE", 2))
+        tabs.addView(tabButton("ABOUT", 3))
         col.addView(tabs)
 
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -124,7 +126,8 @@ class MainActivity : Activity() {
         when (idx) {
             0 -> buildSignal()
             1 -> buildPicture()
-            2 -> buildAbout()
+            2 -> buildSource()
+            3 -> buildAbout()
         }
     }
 
@@ -263,6 +266,64 @@ class MainActivity : Activity() {
         content.addView(fitRow)
     }
 
+    // ---- SOURCE tab (synthetic vs USB SDR) ------------------------------------------------------
+    private lateinit var srcStatus: TextView
+    private val srcButtons = ArrayList<Button>()
+
+    private fun buildSource() {
+        srcButtons.clear()
+        content.addView(sectionLabel("SIGNAL SOURCE"))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(Button(this).apply {
+            text = "Synthetic"; textSize = 12f; setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+            setOnClickListener { useSynthetic() }
+            srcButtons.add(this)
+        })
+        row.addView(Button(this).apply {
+            text = "USB SDR"; textSize = 12f; setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
+            setOnClickListener { useUsb() }
+            srcButtons.add(this)
+        })
+        content.addView(row)
+
+        srcStatus = TextView(this).apply {
+            setTextColor(0xFFC7CDD4.toInt()); textSize = 12f; setPadding(0, dp(10), 0, 0)
+        }
+        content.addView(srcStatus)
+        refreshSourceHighlights()
+    }
+
+    private fun refreshSourceHighlights() {
+        val onUsb = view.source is UsbSdrSource
+        if (srcButtons.size == 2) {
+            srcButtons[0].setBackgroundColor(if (!onUsb) ACCENT else DIM)
+            srcButtons[1].setBackgroundColor(if (onUsb) ACCENT else DIM)
+        }
+        if (::srcStatus.isInitialized && !onUsb) srcStatus.text = "Synthetic generator — colour bars, no hardware needed."
+    }
+
+    private fun useSynthetic() {
+        usbSource?.close()
+        view.source = synthetic
+        refreshSourceHighlights()
+    }
+
+    private fun useUsb() {
+        val src = usbSource ?: UsbSdrSource(applicationContext) { msg ->
+            ui.post { if (::srcStatus.isInitialized) srcStatus.text = "USB SDR: $msg" }
+        }.also { usbSource = it }
+        view.source = src
+        refreshSourceHighlights()
+        src.open()
+    }
+
+    override fun onDestroy() {
+        usbSource?.close()
+        super.onDestroy()
+    }
+
     // ---- ABOUT tab ------------------------------------------------------------------------------
     private fun buildAbout() {
         content.addView(TextView(this).apply {
@@ -272,10 +333,11 @@ class MainActivity : Activity() {
                 "decoder; nothing here is derived from other apps.\n\n" +
                 "Signal source: synthetic (built-in NTSC/FM generator) — the app runs and every " +
                 "screen is live without an SDR dongle, and it doubles as a decoder self-test.\n\n" +
-                "Channel scan, tuning and goggles output are wired to a RadioSource interface. The " +
-                "real USB SDR backend (RTL8812BU capture + 5.8 GHz tuning) is a separate clean-room " +
-                "module, still to be added.\n\n" +
-                "License: GPL-2.0-or-later."
+                "Channel scan and tuning go through a RadioSource interface. The USB SDR backend " +
+                "(RTL8812BU) is wired via fd: the chip bring-up and IQ streaming reuse the GPL " +
+                "wifi-sdr + devourer stack (attributed), feeding our decoder. Native build is the " +
+                "remaining step — see docs/SDR-INTEGRATION.md.\n\n" +
+                "License: GPL-2.0-or-later (GPL-2.0-only when linking the SDR stack)."
         })
     }
 

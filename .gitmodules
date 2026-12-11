@@ -1,0 +1,4 @@
+[submodule "sdr/wifi-sdr"]
+	path = sdr/wifi-sdr
+	url = https://github.com/gilankpam/wifi-sdr
+	branch = kepyur-base
