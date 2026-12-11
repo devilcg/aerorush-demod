@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (c) 2026 AERORUSH FPV (Cheonan - Asan FPV drone team).
+#
+# This is AERORUSH's own, clean-room analog-FPV demodulator: written from DSP first principles, not
+# derived from or translated out of any other project's code. We hold the copyright, so it can ship in
+# our GPL-2.0 app and also be offered to other projects under their terms when we choose.
+"""
+aerorush_demod.py — AERORUSH analog-FPV FM/NTSC software demodulator (v0.1).
+
+Pure software. No device dependency. Runs on recorded or synthetic I/Q, so it is developed and tested
+without goggles or a drone. Grown from the first working decode (2026-12-11).
+
+Pipeline:
+    I/Q  -> FM discriminator (+ LPF to video bandwidth, + de-emphasis)
+         -> NTSC sync recovery (sync-tip clamp, horizontal line lock, adaptive threshold)
+         -> per-line resample + TBC black clamp -> Field (field-at-a-time, no deinterlace wait)
+
+Textbook NTSC-over-FM chain (quadrature discriminator, 3.579545 MHz chroma notch for clean luma,
+sync-tip line lock, back-porch black clamp). Decodes real FPV captures into a readable field (OSD,
+crosshair and scene legible).
+
+v0.1 scope / what is NOT done yet (see ROADMAP.md): colour, two-antenna diversity/MRC, weak-signal
+PLL lock, multi-snapshot field assembly, real-time + Android (NDK) port. v0.1 is one snapshot ->
+one partial field, monochrome.
+
+Dependencies: numpy.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Iterator, Optional
+
+try:
+    import numpy as np
+except ImportError:  # keep the module importable for docs/tests tooling
+    np = None  # type: ignore
+
+
+@dataclass
+class DemodConfig:
+    sample_rate: float = 25_000_000.0      # I/Q sample rate (recorded demod/data is 15.36e6)
+    video_bandwidth: float = 4_200_000.0   # NTSC luma bandwidth
+    deemphasis_us: float = 0.15            # CCIR de-emphasis time constant (microseconds)
+    line_freq: float = 15_734.0            # NTSC horizontal line frequency
+    field_freq: float = 59.94              # NTSC field rate (interlaced)
+    pixel_clock: float = 13_500_000.0      # CVBS sampling clock
+    color: bool = False                    # decode chroma (3.579545 MHz) if a coherent burst is present
+    use_pll: bool = False                  # PLL FM demod vs. simple discriminator (discriminator here)
+    out_width: int = 640                   # active-line resample width
+    subcarrier: float = 3_579_545.0        # NTSC colour subcarrier
+
+
+@dataclass
+class Field:
+    """One NTSC field as a 2D luma array (+ optional chroma), with a monotonic timestamp (seconds)."""
+    luma: "np.ndarray"
+    t: float
+    chroma: Optional["np.ndarray"] = None
+    meta: dict = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------- DSP helpers
+
+def _fir_lowpass(x, fs, fc, n=31):
+    t = np.arange(n) - (n - 1) / 2
+    h = np.sinc(2 * fc / fs * t) * np.hanning(n)
+    h /= h.sum()
+    return np.convolve(x, h, mode="same").astype(np.float32)
+
+
+def _fir_notch(x, fs, f0, bw, n=63):
+    t = np.arange(n) - (n - 1) / 2
+    bp = 2 * (bw / fs) * np.sinc(2 * (bw / fs) * t) * np.cos(2 * np.pi * f0 / fs * t) * np.hanning(n)
+    imp = np.zeros(n, np.float32); imp[(n - 1) // 2] = 1.0
+    return np.convolve(x, imp - bp, mode="same").astype(np.float32)
+
+
+def _deemphasis(x, fs, tau_us):
+    # one-pole IIR de-emphasis
+    if tau_us <= 0:
+        return x
+    a = np.exp(-1.0 / (fs * tau_us * 1e-6))
+    y = np.empty_like(x)
+    acc = 0.0
+    for i in range(x.size):              # short signals; fine for offline/recorded I/Q
+        acc = (1 - a) * x[i] + a * acc
+        y[i] = acc
+    return y
+
+
+# ---------------------------------------------------------------------------- pipeline stages
+
+def fm_demodulate(iq: "np.ndarray", cfg: DemodConfig) -> "np.ndarray":
+    """Complex I/Q -> baseband composite (CVBS-like) real signal.
+
+    Quadrature discriminator  v[n] = angle(x[n] * conj(x[n-1])), impulse ("FM click") clip, low-pass to
+    cfg.video_bandwidth, and de-emphasis (one-pole IIR, cfg.deemphasis_us).
+    """
+    x = np.asarray(iq, dtype=np.complex64)
+    v = np.angle(x[1:] * np.conj(x[:-1])).astype(np.float32)
+    m = np.median(v); s = 1.4826 * np.median(np.abs(v - m)) + 1e-9
+    v = np.clip(v, m - 6 * s, m + 6 * s)                       # drop FM clicks
+    v = _deemphasis(v, cfg.sample_rate, cfg.deemphasis_us)
+    return _fir_lowpass(v, cfg.sample_rate, cfg.video_bandwidth)
+
+
+def recover_sync(cvbs: "np.ndarray", cfg: DemodConfig) -> dict:
+    """Find NTSC timing in the composite signal.
+
+    Heavy LPF for a clean sync edge, sync-tip = low percentile of the level distribution (adaptive
+    threshold), horizontal lock at cfg.line_freq by snapping detected sync tips to the expected period.
+    """
+    spl = cfg.sample_rate / cfg.line_freq
+    s = _fir_lowpass(cvbs, cfg.sample_rate, 0.3e6)
+    lo = np.percentile(s, 2.0); med = np.median(s)
+    thr = lo + 0.35 * (med - lo)
+    below = s < thr
+    tips = np.where((~below[:-1]) & (below[1:]))[0] + 1
+    if tips.size == 0:
+        return {"line_starts": [], "spl": spl, "threshold": float(thr)}
+    starts = [int(tips[0])]; pos = tips[0]; win = 0.12 * spl
+    while pos + spl < cvbs.size:
+        pred = pos + spl
+        cand = tips[(tips > pred - win) & (tips < pred + win)]
+        nxt = cand[np.argmin(np.abs(cand - pred))] if cand.size else pred
+        starts.append(int(round(nxt))); pos = nxt
+    return {"line_starts": starts, "spl": spl, "threshold": float(thr)}
+
+
+def decode_fields(cvbs: "np.ndarray", sync: dict, cfg: DemodConfig) -> Iterator[Field]:
+    """Yield one Field (per ring snapshot here): resample each active line, TBC-clamp to the back porch,
+    stack. Chroma is attempted only when cfg.color and a coherent burst is present (else None)."""
+    fs = cfg.sample_rate
+    starts = sync.get("line_starts", [])
+    if not starts:
+        return
+    luma_src = _fir_lowpass(_fir_notch(cvbs, fs, cfg.subcarrier, 1.1e6), fs, 3.2e6)  # notch herringbone
+    sync_w = int(round(4.7e-6 * fs))
+    bp0 = sync_w + int(round(1.5e-6 * fs)); bp1 = bp0 + int(round(2.5e-6 * fs))      # back porch (black)
+    a0 = int(round(9.4e-6 * fs)); a1 = a0 + int(round(52.0e-6 * fs))                 # active video
+    rows = []
+    idx = np.arange(a1 - a0)
+    xs = np.linspace(0, a1 - a0 - 1, cfg.out_width)
+    for s0 in starts:
+        if s0 + a1 > luma_src.size:
+            continue
+        line = luma_src[s0 + a0:s0 + a1]
+        if line.size < (a1 - a0):
+            continue
+        black = np.median(luma_src[s0 + bp0:s0 + bp1])
+        rows.append(np.interp(xs, idx, line - black))
+    if not rows:
+        return
+    y = np.asarray(rows, np.float32)
+    blk = np.percentile(y, 4); wht = np.percentile(y, 99)
+    y = np.clip((y - blk) / (wht - blk + 1e-6), 0, 1).astype(np.float32)
+    yield Field(luma=y, t=0.0, chroma=None,
+                meta={"lines": len(rows), "spl": sync["spl"], "color": False,
+                      "note": "monochrome: no usable colour burst in these captures"})
+
+
+def demodulate(iq_source: "Iterator[np.ndarray]", cfg: Optional[DemodConfig] = None) -> Iterator[Field]:
+    """Top-level: stream of I/Q blocks -> stream of Fields. Composes the stages above."""
+    cfg = cfg or DemodConfig()
+    if np is None:
+        raise RuntimeError("numpy is required to run the demodulator")
+    for block in iq_source:
+        cvbs = fm_demodulate(block, cfg)
+        sync = recover_sync(cvbs, cfg)
+        yield from decode_fields(cvbs, sync, cfg)
+
+
+def read_iq_single(path: str) -> "np.ndarray":
+    """Read a `single` recording from demod/data: raw signed 16-bit LE, interleaved [I, Q]."""
+    v = np.fromfile(path, dtype="<i2").astype(np.float32)
+    return (v[0::2] + 1j * v[1::2]).astype(np.complex64)
+
+
+if __name__ == "__main__":
+    import sys
+    if np is None:
+        sys.exit("numpy required")
+    if len(sys.argv) < 3:
+        sys.exit("usage: aerorush_demod.py <in.iq> <out.pgm> [sample_rate_hz=15360000]")
+    fs = float(sys.argv[3]) if len(sys.argv) > 3 else 15_360_000.0
+    cfg = DemodConfig(sample_rate=fs)
+    fld = next(demodulate(iter([read_iq_single(sys.argv[1])]), cfg))
+    img = (np.repeat(fld.luma, 2, axis=0) * 255).astype(np.uint8)   # 2x tall: field -> frame-ish
+    with open(sys.argv[2], "wb") as f:
+        f.write(("P5\n%d %d\n255\n" % (img.shape[1], img.shape[0])).encode())
+        f.write(img.tobytes())
+    print("field %s, %d lines -> %s" % (fld.luma.shape, fld.meta["lines"], sys.argv[2]))

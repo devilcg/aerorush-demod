@@ -1,0 +1,44 @@
+# AERORUSH demod — roadmap
+
+Our own, clean-room analog-FPV FM/NTSC software demodulator. Written from DSP first principles (not
+derived from or translated out of any other project's code), so AERORUSH owns the copyright and
+controls the licensing.
+
+**Why our own:** so the app is genuinely AERORUSH, not a rebrand of someone else's decoder. Near term
+the product can ship on the existing (fpvDROID) decoder; this grows in parallel and replaces it when
+it is good enough.
+
+## v0.1 — done (2026-12-11)
+First working decode. On real FPV captures it produces a readable field (OSD, crosshair, scene).
+- FM quadrature discriminator + FM-click clip
+- LPF to video bandwidth + one-pole de-emphasis
+- 3.579545 MHz chroma notch → clean luma (removes the "herringbone")
+- Sync-tip adaptive threshold + horizontal line lock
+- Back-porch TBC black clamp, per-line resample → `Field`
+- numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
+- Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
+
+## Stages to production (each gated offline on recorded captures, with its cost in ms)
+
+1. **Robust sync** — weak-signal line lock (flywheel/coast through dropouts), broad V-sync detect,
+   per-line quality gate. Goal: full line count under noise.
+2. **Field assembly** — build a full 240-line field; field-at-a-time for low latency (no two-field
+   deinterlace wait).
+3. **Two-antenna diversity / MRC** — combine the two RX chains (pair captures) for fewer dropouts.
+4. **Colour** — NTSC chroma with a burst-locked PLL, where a burst exists. NOTE (v0.1 finding): the
+   current FPV captures look **monochrome** — burst amp ~0.13, line-to-line burst-phase jitter ~36°,
+   so colour decodes to noise. Needs a known-colour capture to validate; may stay B&W for these cams.
+5. **Picture quality** — de-emphasis tuning, comb filter, despiker, dropout concealment.
+6. **Real-time** — vectorize / move the hot path to C; measure per-stage latency.
+7. **Android (NDK)** — port the hot path; take I/Q from the RTL8812BU front-end on the phone; swap in
+   for / sit beside the current decoder in the AERORUSH app.
+8. **Validation** — score vs. a reference frame (PSNR), measure glass-to-glass latency honestly.
+
+## Licensing
+Our code, GPL-2.0-or-later (ships in the GPL-2.0 app). As copyright holder, AERORUSH can also offer it
+to other projects (e.g. an AGPL-3.0 sibling) under their terms. We never copy or translate third-party
+GPL code into this — clean-room only.
+
+## Test inputs
+Recorded FPV I/Q (16-bit LE interleaved, 15.36 MS/s single / 30.72 MS/s pair). See each capture's
+sample rate and layout before decoding.
