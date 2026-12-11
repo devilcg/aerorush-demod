@@ -138,28 +138,52 @@ def decode_fields(cvbs: "np.ndarray", sync: dict, cfg: DemodConfig) -> Iterator[
     if not starts:
         return
     luma_src = _fir_lowpass(_fir_notch(cvbs, fs, cfg.subcarrier, 1.1e6), fs, 3.2e6)  # notch herringbone
+    sync_m = _fir_lowpass(cvbs, fs, 0.5e6)                                           # for the sync-height gate
     sync_w = int(round(4.7e-6 * fs))
     bp0 = sync_w + int(round(1.5e-6 * fs)); bp1 = bp0 + int(round(2.5e-6 * fs))      # back porch (black)
     a0 = int(round(9.4e-6 * fs)); a1 = a0 + int(round(52.0e-6 * fs))                 # active video
-    rows = []
-    idx = np.arange(a1 - a0)
-    xs = np.linspace(0, a1 - a0 - 1, cfg.out_width)
+    W = a1 - a0
+    idx = np.arange(W)
+    xs = np.linspace(0, W - 1, cfg.out_width)
+
+    # per-line measurements: sync height (back porch - sync tip) and FM-click count in the active video
+    meas = []
     for s0 in starts:
         if s0 + a1 > luma_src.size:
-            continue
-        line = luma_src[s0 + a0:s0 + a1]
-        if line.size < (a1 - a0):
-            continue
-        black = np.median(luma_src[s0 + bp0:s0 + bp1])
-        rows.append(np.interp(xs, idx, line - black))
+            meas.append(None); continue
+        tip = float(sync_m[s0:s0 + sync_w].min())
+        porch = float(np.median(sync_m[s0 + bp0:s0 + bp1]))
+        dj = np.abs(np.diff(cvbs[s0 + a0:s0 + a1]))
+        thr = np.median(dj) + 8 * (1.4826 * np.median(np.abs(dj - np.median(dj))) + 1e-9)
+        meas.append((s0, porch - tip, int(np.count_nonzero(dj > thr))))
+
+    sh = np.array([m[1] for m in meas if m is not None], np.float32)
+    msh = float(np.median(sh)) if sh.size else 1.0
+
+    # quality gate + flywheel coast: a bad line is replaced by the last good one (no flashing garbage row)
+    rows = []; last_good = None; n_good = 0; n_coast = 0
+    for m in meas:
+        # gate on sync height: a clean line's sync pulse is a consistent depth; a dropout/noise line is not.
+        # (FM clicks are already clipped in fm_demodulate; sharp picture edges are not "clicks", so we do not
+        #  gate on the click count — it is kept in meta for information only.)
+        good = m is not None and (0.6 * msh <= m[1] <= 1.6 * msh)
+        if good:
+            s0 = m[0]
+            black = np.median(luma_src[s0 + bp0:s0 + bp1])
+            last_good = np.interp(xs, idx, luma_src[s0 + a0:s0 + a1] - black)
+            rows.append(last_good); n_good += 1
+        elif last_good is not None:
+            rows.append(last_good); n_coast += 1
+        # else: no good line yet — skip leading garbage
     if not rows:
         return
     y = np.asarray(rows, np.float32)
     blk = np.percentile(y, 4); wht = np.percentile(y, 99)
     y = np.clip((y - blk) / (wht - blk + 1e-6), 0, 1).astype(np.float32)
     yield Field(luma=y, t=0.0, chroma=None,
-                meta={"lines": len(rows), "spl": sync["spl"], "color": False,
-                      "note": "monochrome: no usable colour burst in these captures"})
+                meta={"lines": len(rows), "good": n_good, "coasted": n_coast,
+                      "spl": sync["spl"], "color": False,
+                      "note": "monochrome; per-line quality gate + flywheel coast"})
 
 
 def demodulate(iq_source: "Iterator[np.ndarray]", cfg: Optional[DemodConfig] = None) -> Iterator[Field]:
@@ -174,9 +198,32 @@ def demodulate(iq_source: "Iterator[np.ndarray]", cfg: Optional[DemodConfig] = N
 
 
 def read_iq_single(path: str) -> "np.ndarray":
-    """Read a `single` recording from demod/data: raw signed 16-bit LE, interleaved [I, Q]."""
+    """Read a `single` recording: raw signed 16-bit LE, interleaved [I, Q]."""
     v = np.fromfile(path, dtype="<i2").astype(np.float32)
     return (v[0::2] + 1j * v[1::2]).astype(np.complex64)
+
+
+def read_iq_pair(path: str):
+    """Read a `pair` recording (two RX chains): 16-bit LE [Ia, Qa, Ib, Qb]. Returns (lane0, lane1)."""
+    v = np.fromfile(path, dtype="<i2").astype(np.float32).reshape(-1, 4)
+    za = (v[:, 0] + 1j * v[:, 1]).astype(np.complex64)
+    zb = (v[:, 2] + 1j * v[:, 3]).astype(np.complex64)
+    return za, zb
+
+
+def demodulate_diversity(lane0: "np.ndarray", lane1: "np.ndarray",
+                         cfg: Optional[DemodConfig] = None) -> Optional[Field]:
+    """Two-antenna diversity *selection*: decode each lane, keep the field with more good lines.
+    (A first, simple diversity; true per-line MRC combining is a later roadmap stage.)"""
+    cfg = cfg or DemodConfig()
+    fa = next(demodulate(iter([lane0]), cfg), None)
+    fb = next(demodulate(iter([lane1]), cfg), None)
+    ga = fa.meta["good"] if fa else -1
+    gb = fb.meta["good"] if fb else -1
+    best = fa if ga >= gb else fb
+    if best is not None:
+        best.meta["diversity"] = {"lane0_good": ga, "lane1_good": gb, "picked": 0 if ga >= gb else 1}
+    return best
 
 
 if __name__ == "__main__":

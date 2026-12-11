@@ -18,13 +18,25 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.2 — 2026-12-11
+- **Per-line quality gate** (sync-pulse height band) + **flywheel coast** (a rejected line is replaced
+  by the last good one, so no flashing garbage row). On clean captures ~all lines pass; on an unusable
+  capture most are rejected.
+- **Pair-capture support** (`read_iq_pair`) + **two-antenna diversity selection** (`demodulate_diversity`):
+  decode both RX chains, keep the field with more good lines. Recovers readable content (OSD legible) on
+  the harder `t_a0c` / `b5_0c` captures where one antenna alone is weak.
+- 5 unit tests pass (single + pair + diversity), incl. 30.72 MS/s.
+- **Known limitation:** the "good" count is sync-height only, so it over-rates video quality on corrupt
+  lines (e.g. `s4_3`, which is genuinely unrecoverable). Next: a video-quality gate (texture/coherence),
+  then true per-line MRC combining instead of lane selection.
+
 ## Stages to production (each gated offline on recorded captures, with its cost in ms)
 
-1. **Robust sync** — weak-signal line lock (flywheel/coast through dropouts), broad V-sync detect,
-   per-line quality gate. Goal: full line count under noise.
+1. **Robust sync** — weak-signal line lock (flywheel/coast through dropouts ✓ v0.2), broad V-sync detect,
+   per-line quality gate (✓ sync-height; TODO: video-quality/texture gate). Goal: full line count under noise.
 2. **Field assembly** — build a full 240-line field; field-at-a-time for low latency (no two-field
    deinterlace wait).
-3. **Two-antenna diversity / MRC** — combine the two RX chains (pair captures) for fewer dropouts.
+3. **Two-antenna diversity / MRC** — diversity *selection* ✓ v0.2; TODO: true per-line MRC combining.
 4. **Colour** — NTSC chroma with a burst-locked PLL, where a burst exists. NOTE (v0.1 finding): the
    current FPV captures look **monochrome** — burst amp ~0.13, line-to-line burst-phase jitter ~36°,
    so colour decodes to noise. Needs a known-colour capture to validate; may stay B&W for these cams.

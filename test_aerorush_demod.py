@@ -58,3 +58,22 @@ def test_decode_fields_produces_a_readable_field():
     # a real picture has structure: meaningful spread and row-to-row variation
     assert field.luma.std() > 0.08
     assert field.meta["color"] is False
+
+
+def test_read_iq_pair_two_lanes():
+    p = _find_iq("t_a0c.iq")
+    a, b = fm_ntsc.read_iq_pair(p)
+    assert a.size == b.size and a.size > 10000
+    assert np.iscomplexobj(a) and np.iscomplexobj(b)
+
+
+def test_diversity_selection_recovers_content():
+    a, b = fm_ntsc.read_iq_pair(_find_iq("t_a0c.iq"))
+    cfg = fm_ntsc.DemodConfig(sample_rate=15_360_000.0)
+    f = fm_ntsc.demodulate_diversity(a, b, cfg)
+    assert f is not None
+    assert f.meta["diversity"]["picked"] in (0, 1)
+    # the picked lane must have at least as many good lines as the other
+    d = f.meta["diversity"]
+    assert max(d["lane0_good"], d["lane1_good"]) == (d["lane0_good"] if d["picked"] == 0 else d["lane1_good"])
+    assert f.luma.std() > 0.05
