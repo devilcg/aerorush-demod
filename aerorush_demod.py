@@ -276,16 +276,30 @@ def demodulate_diversity(lane0: "np.ndarray", lane1: "np.ndarray",
 
 
 if __name__ == "__main__":
+    import argparse
     import sys
     if np is None:
         sys.exit("numpy required")
-    if len(sys.argv) < 3:
-        sys.exit("usage: aerorush_demod.py <in.iq> <out.pgm> [sample_rate_hz=15360000]")
-    fs = float(sys.argv[3]) if len(sys.argv) > 3 else 15_360_000.0
-    cfg = DemodConfig(sample_rate=fs)
-    fld = next(demodulate(iter([read_iq_single(sys.argv[1])]), cfg))
-    img = (np.repeat(fld.luma, 2, axis=0) * 255).astype(np.uint8)   # 2x tall: field -> frame-ish
-    with open(sys.argv[2], "wb") as f:
+    ap = argparse.ArgumentParser(description="AERORUSH analog-FPV FM/NTSC demodulator")
+    ap.add_argument("input", help="recorded I/Q (.iq), 16-bit LE interleaved")
+    ap.add_argument("output", help="output PGM")
+    ap.add_argument("--rate", type=float, default=0.0, help="I/Q sample rate in Hz; 0 = auto-detect")
+    ap.add_argument("--pair", action="store_true", help="two-antenna pair capture (uses diversity)")
+    a = ap.parse_args()
+    cfg = DemodConfig(sample_rate=a.rate)
+    if a.pair:
+        z0, z1 = read_iq_pair(a.input)
+        fld = demodulate_diversity(z0, z1, cfg)
+    else:
+        fld = next(demodulate(iter([read_iq_single(a.input)]), cfg), None)
+    if fld is None:
+        sys.exit("no field decoded")
+    img = (np.repeat(fld.luma, 2, axis=0) * 255).astype(np.uint8)
+    with open(a.output, "wb") as f:
         f.write(("P5\n%d %d\n255\n" % (img.shape[1], img.shape[0])).encode())
         f.write(img.tobytes())
-    print("field %s, %d lines -> %s" % (fld.luma.shape, fld.meta["lines"], sys.argv[2]))
+    print("%s -> %s  (%dx%d, good=%d coherence=%.3f usable=%s rate=%.2f MS/s%s)" % (
+        a.input, a.output, img.shape[1], img.shape[0], fld.meta["good"], fld.meta["coherence"],
+        fld.meta["usable"], fld.meta.get("sample_rate", cfg.sample_rate) / 1e6,
+        ", diversity lane%d" % fld.meta["diversity"]["picked"] if "diversity" in fld.meta else ""))
+    sys.exit(0)

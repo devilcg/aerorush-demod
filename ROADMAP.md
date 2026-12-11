@@ -18,6 +18,11 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.5 — 2026-12-11
+- **CLI** (`aerorush_demod.py <in.iq> <out.pgm> [--pair] [--rate HZ]`): sample rate auto-detects by
+  default; `--pair` reads a two-antenna capture and runs diversity. Prints good/coherence/usable/rate.
+- Removed the legacy code path; 7 unit tests pass.
+
 ## v0.4 — 2026-12-11
 - **Sample-rate auto-detection** (`detect_sample_rate`): FFT autocorrelation of the FM-demod signal finds
   the NTSC line period (63.556 us, fixed in time), so rate = lag * line_freq, snapped to a candidate.
