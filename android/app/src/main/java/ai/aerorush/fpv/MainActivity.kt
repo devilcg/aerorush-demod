@@ -3,11 +3,14 @@ package ai.aerorush.fpv
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
@@ -56,6 +59,8 @@ class MainActivity : Activity() {
             fit = settings.fit
         }
         synthetic.color = settings.color
+        view.isClickable = true
+        view.setOnClickListener { if (menuOpen) toggleMenu() }   // tap video to dismiss the menu
         root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         // top status strip (tap toggles menu)
@@ -76,9 +81,35 @@ class MainActivity : Activity() {
         menu.visibility = View.GONE
 
         setContentView(root)
+        goImmersive()
         applyChannel()
         selectTab(0)
         startStatusLoop()
+    }
+
+    /** Hide the system status/nav bars so the phone's clock/Wi-Fi don't overlap our top strip. */
+    private fun goImmersive() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goImmersive()
     }
 
     private fun toggleMenu() {
