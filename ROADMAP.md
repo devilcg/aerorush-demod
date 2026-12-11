@@ -18,6 +18,14 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.8 — 2026-12-11  (C PORT)
+- **C port of the mono-luma pipeline** (`native/demod.c`): FM discriminator, click clip, de-emphasis,
+  video LPF, 3.58 MHz notch, sync detect + period lock, sync-height gate + coast, resample -> PGM.
+- **Validated identical to Python:** C-vs-Python correlation **1.0000** (s8_1), and **1.000** vs
+  synthetic ground truth. This is the bridge to real-time and Android (NDK).
+- Honest status: correctness done; **not yet real-time** (~108 ms/snapshot naive, incl. I/O + per-line
+  qsort medians). Next: vectorize FIRs, faster medians, then swap into the fpvDROID-fork native pipeline.
+
 ## v0.7 — 2026-12-11  (COLOUR)
 - **Colour decode** (`demodulate_color`): burst-locked chroma (3.579545 MHz) -> YUV -> RGB.
 - **Colour synth** (`synth_ntsc_fm_color`): RGB -> luma + chroma + colour burst, as ground truth.
@@ -77,7 +85,7 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
    current FPV captures look **monochrome** — burst amp ~0.13, line-to-line burst-phase jitter ~36°,
    so colour decodes to noise. Needs a known-colour capture to validate; may stay B&W for these cams.
 5. **Picture quality** — de-emphasis tuning, comb filter, despiker, dropout concealment.
-6. **Real-time** — vectorize / move the hot path to C; measure per-stage latency.
+6. **Real-time** — C port ✓ v0.8 (correctness 1.0); TODO: vectorize FIRs + faster stats to hit real time.
 7. **Android (NDK)** — port the hot path; take I/Q from the RTL8812BU front-end on the phone; swap in
    for / sit beside the current decoder in the AERORUSH app.
 8. **Validation** — synthetic ground-truth round-trip ✓ v0.6 (correlation/PSNR); TODO: score vs. real reference, glass-to-glass latency.
