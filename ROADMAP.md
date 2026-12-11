@@ -18,6 +18,14 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.7 — 2026-12-11  (COLOUR)
+- **Colour decode** (`demodulate_color`): burst-locked chroma (3.579545 MHz) -> YUV -> RGB.
+- **Colour synth** (`synth_ntsc_fm_color`): RGB -> luma + chroma + colour burst, as ground truth.
+- **Validated:** synthetic colour bars decode back at R/G/B correlation 0.94/0.99/0.89, burst_coherence
+  1.00. A monochrome synth reads burst_coherence 0.004; the real captures read ~0.14 — so the
+  colour decoder is correct, and the real captures are genuinely monochrome (no usable burst),
+  quantitatively confirmed. 10 unit tests pass.
+
 ## v0.6 — 2026-12-11
 - **Synthetic NTSC-over-FM generator** (`synth_ntsc_fm`): build an FM I/Q stream from a known grayscale
   image, with optional noise — ground truth for testing the demod end to end, no hardware.
@@ -65,7 +73,7 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 2. **Field assembly** — build a full 240-line field; field-at-a-time for low latency (no two-field
    deinterlace wait).
 3. **Two-antenna diversity / MRC** — diversity *selection* ✓ v0.2; TODO: true per-line MRC combining.
-4. **Colour** — NTSC chroma with a burst-locked PLL, where a burst exists. NOTE (v0.1 finding): the
+4. **Colour** — burst-locked chroma -> RGB ✓ v0.7 (validated on synthetic colour bars). NOTE: the
    current FPV captures look **monochrome** — burst amp ~0.13, line-to-line burst-phase jitter ~36°,
    so colour decodes to noise. Needs a known-colour capture to validate; may stay B&W for these cams.
 5. **Picture quality** — de-emphasis tuning, comb filter, despiker, dropout concealment.

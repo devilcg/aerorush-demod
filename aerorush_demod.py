@@ -252,6 +252,78 @@ def synth_ntsc_fm(image, cfg: Optional["DemodConfig"] = None, deviation_hz: floa
     return iq
 
 
+def synth_ntsc_fm_color(rgb, cfg: Optional["DemodConfig"] = None, deviation_hz: float = 3_000_000.0,
+                        burst_amp: float = 0.3, chroma_amp: float = 0.5, noise: float = 0.0, seed: int = 0):
+    """Synthesize a COLOUR NTSC-over-FM I/Q stream from a known RGB image (ground truth): luma plus a
+    3.579545 MHz chroma subcarrier (U*sin + V*cos) and a colour burst at 180 deg on the back porch."""
+    cfg = cfg or DemodConfig()
+    fs = cfg.sample_rate if cfg.sample_rate > 0 else 15_360_000.0
+    rgb = np.clip(np.asarray(rgb, np.float32), 0, 1)
+    H, W = rgb.shape[:2]
+    Y = 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
+    U = 0.492 * (rgb[..., 2] - Y); V = 0.877 * (rgb[..., 0] - Y)
+    spl = int(round(fs / cfg.line_freq)); sw = int(round(4.7e-6 * fs))
+    a0 = int(round(9.4e-6 * fs)); aw = int(round(52.0e-6 * fs))
+    bq0 = sw + int(round(0.6e-6 * fs)); bq1 = bq0 + int(round(2.5e-6 * fs))
+    SYNC, BLACK = -0.4, 0.0
+    comp = np.full((H, spl), BLACK, np.float32); comp[:, :sw] = SYNC
+    xs = np.linspace(0, W - 1, aw); ci = np.arange(W)
+    wline = (2 * np.pi * cfg.subcarrier / fs * np.arange(H * spl)).reshape(H, spl)
+    for i in range(H):
+        yv = np.interp(xs, ci, Y[i]); uv = np.interp(xs, ci, U[i]); vv = np.interp(xs, ci, V[i])
+        ph = wline[i, a0:a0 + aw]
+        comp[i, a0:a0 + aw] = yv + chroma_amp * (uv * np.sin(ph) + vv * np.cos(ph))
+        comp[i, bq0:bq1] = BLACK + burst_amp * np.sin(wline[i, bq0:bq1] + np.pi)
+    comp = comp.reshape(-1)
+    iq = np.exp(1j * np.cumsum(2 * np.pi * deviation_hz / fs * comp)).astype(np.complex64)
+    if noise > 0:
+        rng = np.random.default_rng(seed)
+        iq = iq + (noise * (rng.standard_normal(iq.size) + 1j * rng.standard_normal(iq.size))).astype(np.complex64)
+    return iq
+
+
+def demodulate_color(iq, cfg: Optional["DemodConfig"] = None, chroma_gain: float = 0.5):
+    """Decode a colour NTSC-over-FM stream to RGB (burst-locked chroma). Returns a Field whose `chroma`
+    is the (H, out_width, 3) RGB image, meta['color']=True and meta['burst_coherence'] in 0..1 (how
+    phase-stable the colour burst is: ~1 for real colour, low for a monochrome source where chroma is
+    just noise)."""
+    cfg = cfg or DemodConfig()
+    import dataclasses
+    c = cfg if cfg.sample_rate > 0 else dataclasses.replace(cfg, sample_rate=detect_sample_rate(iq)[0])
+    fs = c.sample_rate
+    cvbs = fm_demodulate(iq, c); sync = recover_sync(cvbs, c); starts = sync["line_starts"]
+    luma = _fir_lowpass(_fir_notch(cvbs, fs, c.subcarrier, 1.1e6), fs, 3.2e6)
+    chroma_bp = cvbs - _fir_notch(cvbs, fs, c.subcarrier, 1.1e6)
+    ref = np.exp(-1j * 2 * np.pi * c.subcarrier / fs * np.arange(cvbs.size)).astype(np.complex64)
+    cde = (chroma_bp * ref).astype(np.complex64)
+    sw = int(round(4.7e-6 * fs)); a0 = int(round(9.4e-6 * fs)); aw = int(round(52.0e-6 * fs))
+    bq0 = sw + int(round(0.6e-6 * fs)); bq1 = bq0 + int(round(2.5e-6 * fs))
+    bp0 = sw + int(round(1.5e-6 * fs)); bp1 = bp0 + int(round(2.5e-6 * fs))
+    xo = np.linspace(0, aw - 1, c.out_width); io = np.arange(aw)
+    klp = int(round(fs / 1.2e6)); klp += (klp + 1) % 2; ker = np.ones(klp, np.float32) / klp
+    Ys, Us, Vs, bursts = [], [], [], []
+    for s0 in starts:
+        if s0 + a0 + aw > cvbs.size:
+            continue
+        blk = np.median(luma[s0 + bp0:s0 + bp1])
+        Bb = cde[s0 + bq0:s0 + bq1].mean(); bursts.append(Bb)
+        cact = cde[s0 + a0:s0 + a0 + aw] * np.exp(-1j * (np.angle(Bb) - np.pi))   # burst(180) -> +U axis
+        cu = np.convolve(cact.real, ker, "same"); cv = np.convolve(cact.imag, ker, "same")
+        g = chroma_gain / (abs(Bb) + 1e-9)
+        Ys.append(np.interp(xo, io, luma[s0 + a0:s0 + a0 + aw] - blk))
+        Us.append(np.interp(xo, io, cu) * g); Vs.append(np.interp(xo, io, cv) * g)
+    if not Ys:
+        return None
+    Yf = np.asarray(Ys, np.float32); Uf = np.asarray(Us, np.float32); Vf = np.asarray(Vs, np.float32)
+    blk = np.percentile(Yf, 4); wht = np.percentile(Yf, 99)
+    Yn = np.clip((Yf - blk) / (wht - blk + 1e-6), 0, 1)
+    rgb = np.clip(np.stack([Yn + 1.140 * Vf, Yn - 0.395 * Uf - 0.581 * Vf, Yn + 2.032 * Uf], -1), 0, 1).astype(np.float32)
+    b = np.asarray(bursts); bc = float(abs(np.mean(b / (np.abs(b) + 1e-9)))) if b.size else 0.0
+    return Field(luma=Yn, t=0.0, chroma=rgb,
+                 meta={"lines": len(Ys), "color": True, "burst_coherence": bc,
+                       "sample_rate": fs, "note": "colour: burst-locked chroma -> RGB"})
+
+
 def detect_sample_rate(iq, candidates=(7_680_000.0, 15_360_000.0, 30_720_000.0),
                        line_freq: float = 15_734.264):
     """Auto-detect the I/Q sample rate from the NTSC line periodicity (line = 63.556 us, fixed in time).

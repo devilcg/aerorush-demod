@@ -110,3 +110,35 @@ def test_synth_roundtrip_recovers_image():
     a = dec - dec.mean(); b = tr - tr.mean()
     corr = float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-9))
     assert corr > 0.85
+
+
+def _color_bars(H=240, W=320):
+    bars = [(192,192,192),(192,192,0),(0,192,192),(0,192,0),(192,0,192),(192,0,0),(0,0,192)]
+    rgb = np.zeros((H, W, 3), np.float32)
+    for i, (r, g, b) in enumerate(bars):
+        rgb[:, i*W//7:(i+1)*W//7] = np.array([r, g, b], np.float32) / 255
+    return rgb
+
+
+def test_color_synth_roundtrip():
+    rgb = _color_bars()
+    iq = fm_ntsc.synth_ntsc_fm_color(rgb, fm_ntsc.DemodConfig(sample_rate=15_360_000.0))
+    f = fm_ntsc.demodulate_color(iq, fm_ntsc.DemodConfig(sample_rate=0))
+    assert f is not None and f.meta["color"] and f.meta["burst_coherence"] > 0.8
+    Hd, Wd = f.chroma.shape[:2]
+    ri = np.linspace(0, rgb.shape[0]-1, Hd).astype(int)
+    tr = rgb[ri]
+    ci = np.linspace(0, rgb.shape[1]-1, Wd)
+    tr = np.stack([[np.interp(ci, np.arange(rgb.shape[1]), tr[r, :, ch]) for ch in range(3)] for r in range(Hd)])
+    tr = np.transpose(tr, (0, 2, 1))
+    for ch in range(3):
+        a = f.chroma[..., ch] - f.chroma[..., ch].mean(); b = tr[..., ch] - tr[..., ch].mean()
+        corr = float((a*b).sum() / (np.sqrt((a*a).sum()*(b*b).sum())+1e-9))
+        assert corr > 0.8, f"channel {ch} corr {corr}"
+
+
+def test_monochrome_has_low_burst_coherence():
+    img = np.linspace(0, 1, 320, dtype=np.float32)[None, :].repeat(240, 0).copy()
+    iq = fm_ntsc.synth_ntsc_fm(img, fm_ntsc.DemodConfig(sample_rate=15_360_000.0))
+    f = fm_ntsc.demodulate_color(iq, fm_ntsc.DemodConfig(sample_rate=0))
+    assert f.meta["burst_coherence"] < 0.2
