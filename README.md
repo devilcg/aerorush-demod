@@ -1,13 +1,49 @@
-# AERORUSH demod
+<!-- Analog FPV Wi-Fi demodulation for DJI Goggles: receive 5.8 GHz analog FPV video on a Wi-Fi SDR
+     dongle (RTL8812BU) and decode it to a picture in software, to view analog FPV in DJI Goggles 2 with
+     no analog receiver or capture card. Keywords: analog FPV, 5.8 GHz, Wi-Fi SDR, RTL8812BU, FM
+     demodulation, NTSC decoder, software defined radio, DJI Goggles, DJI Goggles 2, analog FPV on DJI
+     goggles. -->
+# Analog FPV on Wi-Fi SDR — software 5.8 GHz demodulator (AERORUSH demod)
 
-AERORUSH's own clean-room **analog-FPV FM/NTSC software demodulator** — raw SDR I/Q to a video
-picture, written from DSP first principles (not derived from or translated out of any other project's
-code).
+**Receive analog 5.8 GHz FPV video on a cheap Wi-Fi SDR dongle (RTL8812BU) and decode it to a picture
+entirely in software** — FM discriminator → NTSC sync and lines → colour. No analog receiver, no capture
+card.
 
-- `aerorush_demod.py` — the decoder (FM discriminator → chroma-notch luma → sync lock → TBC clamp → `Field`)
-- `test_aerorush_demod.py` — unit tests on recorded I/Q (no hardware)
-- `ROADMAP.md` — v0.1 status and the stages to production
+This is the **decoder** stage of the AERORUSH pipeline for watching **analog FPV in DJI Goggles 2**: the
+Wi-Fi SDR receives the 5.8 GHz signal, this code turns it into a picture, and the picture is sent to the
+goggles (the goggles-output side lives in the AERORUSH fpvDROID fork, not here). AERORUSH's own clean-room
+decoder, written from DSP first principles (not derived from or translated out of any other project's
+code), so AERORUSH owns the copyright.
 
+- Mono **and colour** (burst-locked chroma), two-antenna **diversity**, sample-rate **auto-detect**.
+- **Python** reference (`aerorush_demod.py`) and a **real-time C port** (`native/demod.c`) that produces
+  the same picture (correlation 1.0).
+- Validated with a **synthetic ground-truth** generator — picture accuracy is measured, not guessed
+  (see `docs/CHARACTERIZATION.md`).
+- `test_aerorush_demod.py` — unit tests on recorded and synthetic I/Q (no hardware).
+- `ROADMAP.md` — version history and the stages to production; `docs/INTEGRATION.md` — putting it on the phone.
+
+## Results
+
+Real analog FPV capture (received by a Wi-Fi SDR), decoded to a picture — OSD, crosshair and scene
+legible:
+
+![real capture, mono](docs/images/01_real_capture_mono.png)
+
+Two-antenna diversity on a harder capture (picks the live antenna):
+
+![real capture, diversity](docs/images/02_real_capture_diversity.png)
+
+Decoder correctness is **measured against known ground truth** with a synthetic NTSC-over-FM generator —
+monochrome (corr 0.92) and colour (burst-locked chroma, R/G/B 0.94/0.99/0.89):
+
+![synthetic mono](docs/images/03_synthetic_mono.png)
+![colour bars](docs/images/04_colour_bars.png)
+
+Noise robustness (picture accuracy vs SNR) — excellent to ~8 dB, and it honestly declares NO SIGNAL
+where the picture stops being watchable:
+
+![noise robustness](docs/images/05_noise_robustness.png)
 
 ## Use
 
@@ -29,3 +65,6 @@ python -m pytest -q
 ```
 
 By **AERORUSH FPV** (Cheonan · Asan FPV drone team). GPL-2.0-or-later.
+
+> Independent, unofficial project. Not made, endorsed or supported by DJI. "DJI" and "DJI Goggles" are
+> trademarks of their owner, used here only to say which goggles the wider AERORUSH pipeline targets.
