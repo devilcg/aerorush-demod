@@ -18,6 +18,12 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.11 — 2026-12-11  (C COLOUR)
+- **Colour in the C port** (`native/demod.c color` -> PPM): burst-locked chroma -> YUV -> RGB, mirroring
+  the Python `demodulate_color`. Validated on synthetic colour bars: vs ground truth R/G/B 0.94/0.99/0.90,
+  and **vs the Python reference 1.000/1.000/0.999**. The C decoder is now feature-complete (mono + colour),
+  real-time, and matches Python — ready to wrap as the on-phone FrontEnd.
+
 ## v0.10 — 2026-12-11  (INTEGRATION PLAN)
 - **Found the fpvDROID-fork seam** and wrote `docs/INTEGRATION.md`: our decoder takes `DemodBlock.d`
   (the FM discriminator output — exactly our decoder's input) and emits `Frame` (720x484) through the

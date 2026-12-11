@@ -77,8 +77,9 @@ static void make_notch(float *h, int taps, double fs, double f0, double bw) {
 }
 
 int main(int argc, char **argv) {
-    if (argc < 3) { fprintf(stderr, "usage: %s <in.iq> <out.pgm> [fs_hz]\n", argv[0]); return 2; }
+    if (argc < 3) { fprintf(stderr, "usage: %s <in.iq> <out.pgm|out.ppm> [fs_hz] [color]\n", argv[0]); return 2; }
     double fs = (argc > 3) ? atof(argv[3]) : 15360000.0;
+    int color = (argc > 4 && strcmp(argv[4], "color") == 0);
 
     // read int16 LE interleaved I/Q
     FILE *f = fopen(argv[1], "rb");
@@ -151,6 +152,54 @@ int main(int argc, char **argv) {
         sh[nsh++] = porch - tip;
     }
     float msh = medianf(sh, nsh); free(sh);
+
+    if (color) {   // ---- colour: burst-locked chroma -> YUV -> RGB (PPM) ----
+        double fsc = 3579545.0;
+        int bq0 = sw + (int)lround(0.6e-6*fs), bq1 = bq0 + (int)lround(2.5e-6*fs);
+        int klp = (int)lround(fs/1.2e6); if (klp % 2 == 0) klp++; int hk = klp/2;
+        float *cs = malloc(nd*sizeof(float)), *sn = malloc(nd*sizeof(float));
+        for (int i=0;i<nd;i++){ double ph=2*M_PI*fsc/fs*i; cs[i]=(float)cos(ph); sn[i]=(float)sin(ph); }
+        float *Yf=malloc((size_t)nstart*OUT_W*sizeof(float));
+        float *Uf=malloc((size_t)nstart*OUT_W*sizeof(float));
+        float *Vf=malloc((size_t)nstart*OUT_W*sizeof(float));
+        float *ru=malloc(W*sizeof(float)), *rv=malloc(W*sizeof(float));
+        float *cu=malloc(W*sizeof(float)), *cv=malloc(W*sizeof(float));
+        int rows=0, lastrow=-1;
+        for (int li=0; li<nstart; li++){ int s0=starts[li]; if (s0+a1>nd) continue;
+            float tip=1e9f; for(int i=s0;i<s0+sw;i++) if(sm[i]<tip)tip=sm[i];
+            int m=bp1-bp0; float *pb=malloc(m*sizeof(float)); for(int i=0;i<m;i++)pb[i]=sm[s0+bp0+i]; float porch=medianf(pb,m); free(pb);
+            if (!(porch-tip>=0.6f*msh && porch-tip<=1.6f*msh)) {
+                if (lastrow>=0){ memcpy(&Yf[(size_t)rows*OUT_W],&Yf[(size_t)lastrow*OUT_W],OUT_W*sizeof(float));
+                    memcpy(&Uf[(size_t)rows*OUT_W],&Uf[(size_t)lastrow*OUT_W],OUT_W*sizeof(float));
+                    memcpy(&Vf[(size_t)rows*OUT_W],&Vf[(size_t)lastrow*OUT_W],OUT_W*sizeof(float)); rows++; }
+                continue;
+            }
+            double br=0,bi=0; for(int i=s0+bq0;i<s0+bq1;i++){ float bp=cvbs[i]-tmp[i]; br+=bp*cs[i]; bi+=-bp*sn[i]; }
+            int bn=bq1-bq0; br/=bn; bi/=bn; double amp=hypot(br,bi), phi=atan2(bi,br), ang=-(phi-M_PI);
+            float ca=(float)cos(ang), sa=(float)sin(ang);
+            for(int x=0;x<W;x++){ int i=s0+a0+x; float bp=cvbs[i]-tmp[i]; float re=bp*cs[i], im=-bp*sn[i];
+                ru[x]=re*ca-im*sa; rv[x]=re*sa+im*ca; }
+            for(int x=0;x<W;x++){ double su=0,sv=0; int c=0; for(int k=-hk;k<=hk;k++){int j=x+k; if(j>=0&&j<W){su+=ru[j];sv+=rv[j];c++;}} cu[x]=(float)(su/c); cv[x]=(float)(sv/c);}
+            float g=(float)(0.5/(amp+1e-9));
+            int mm=bp1-bp0; float *bl=malloc(mm*sizeof(float)); for(int i=0;i<mm;i++)bl[i]=luma[s0+bp0+i]; float black=medianf(bl,mm); free(bl);
+            for(int x=0;x<OUT_W;x++){ double fx=(double)x*(W-1)/(OUT_W-1); int xi=(int)fx; double fr=fx-xi; int xi2=xi<W-1?xi+1:xi;
+                Yf[(size_t)rows*OUT_W+x]=(luma[s0+a0+xi]*(1-fr)+luma[s0+a0+xi2]*fr)-black;
+                Uf[(size_t)rows*OUT_W+x]=(cu[xi]*(1-fr)+cu[xi2]*fr)*g;
+                Vf[(size_t)rows*OUT_W+x]=(cv[xi]*(1-fr)+cv[xi2]*fr)*g; }
+            lastrow=rows; rows++;
+        }
+        float *flat=malloc((size_t)rows*OUT_W*sizeof(float)); memcpy(flat,Yf,(size_t)rows*OUT_W*sizeof(float));
+        float blk=percentile(flat,rows*OUT_W,4.0), wht=percentile(flat,rows*OUT_W,99.0); free(flat);
+        FILE *o=fopen(argv[2],"wb"); fprintf(o,"P6\n%d %d\n255\n",OUT_W,rows*2);
+        for(int r=0;r<rows;r++) for(int rep=0;rep<2;rep++) for(int x=0;x<OUT_W;x++){
+            float Y=(Yf[(size_t)r*OUT_W+x]-blk)/(wht-blk+1e-6f); if(Y<0)Y=0; if(Y>1)Y=1;
+            float U=Uf[(size_t)r*OUT_W+x], V=Vf[(size_t)r*OUT_W+x];
+            float R=Y+1.140f*V, G=Y-0.395f*U-0.581f*V, B=Y+2.032f*U;
+            unsigned char px[3]={ R<0?0:R>1?255:(unsigned char)(R*255), G<0?0:G>1?255:(unsigned char)(G*255), B<0?0:B>1?255:(unsigned char)(B*255) };
+            fwrite(px,1,3,o);
+        }
+        fclose(o); fprintf(stderr,"color rows=%d -> %s\n",rows,argv[2]); return 0;
+    }
 
     // gate on sync height + flywheel coast, resample active to OUT_W
     float *field = malloc((size_t)nstart*OUT_W*sizeof(float)); int rows=0;

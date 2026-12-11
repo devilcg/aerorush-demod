@@ -5,7 +5,8 @@ later, on Android through the NDK. Clean-room, GPL-2.0-or-later.
 
 ```bash
 make            # cc -O3 -march=native -ffast-math -o demod demod.c -lm
-./demod capture.iq out.pgm 15360000
+./demod capture.iq out.pgm 15360000            # mono -> PGM
+./demod capture.iq out.ppm 15360000 color      # colour -> PPM (burst-locked chroma)
 ```
 
 **Validated:** identical picture to the Python reference — C-vs-Python correlation **1.0000** on the
