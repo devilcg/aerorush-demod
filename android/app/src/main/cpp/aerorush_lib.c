@@ -78,14 +78,39 @@ int aerorush_decode_iq(const short *raw, int ns, double fs, int color, int *argb
 
   float hlp[31]; make_lowpass(hlp, 31, fs, 4.2e6);
   float *cvbs = (float *)malloc((size_t)nd * sizeof(float)); fir(d, nd, hlp, 31, cvbs);
-  double spl = fs / LINE_FREQ;
   int sw = (int)lround(4.7e-6 * fs);
   int bp0 = sw + (int)lround(1.5e-6 * fs), bp1 = bp0 + (int)lround(2.5e-6 * fs);
   int a0 = (int)lround(9.4e-6 * fs), a1 = a0 + (int)lround(52.0e-6 * fs), W = a1 - a0;
   if (W <= 1) { free(d); free(cvbs); return 0; }
 
+  // sync-band signal
   float hs[31]; make_lowpass(hs, 31, fs, 0.3e6);
   float *s = (float *)malloc((size_t)nd * sizeof(float)); fir(cvbs, nd, hs, 31, s);
+
+  // auto-detect video polarity + line period (PAL 15625 / NTSC 15734, either FM sign). For each polarity,
+  // count sync falling edges spaced one line apart and take their median spacing as the line period.
+  double gmin = fs / 17000.0, gmax = fs / 15000.0;   // one full line; half-line vsync pulses fall below gmin
+  float *ss = (float *)malloc((size_t)nd * sizeof(float));
+  int pol = 1, best_score = -1; double spl = fs / 15625.0;
+  for (int p = 0; p < 2; p++) {
+    float sign = p ? -1.f : 1.f;
+    for (int i = 0; i < nd; i++) ss[i] = sign * s[i];
+    float plo = percentile(ss, nd, 2.0), pmed = medianf(ss, nd), pthr = plo + 0.35f * (pmed - plo);
+    int gcap = (int)(nd / gmin) + 8; float *gaps = (float *)malloc((size_t)gcap * sizeof(float));
+    int prev = -1, ng = 0;
+    for (int i = 1; i < nd; i++) if (!(ss[i - 1] < pthr) && (ss[i] < pthr)) {
+      if (prev >= 0) { int g = i - prev; if (g >= gmin && g <= gmax && ng < gcap) gaps[ng++] = (float)g; }
+      prev = i;
+    }
+    if (ng > best_score) { best_score = ng; pol = p ? -1 : 1; spl = ng ? medianf(gaps, ng) : fs / 15625.0; }
+    free(gaps);
+  }
+  free(ss);
+  if (pol == -1) for (int i = 0; i < nd; i++) { cvbs[i] = -cvbs[i]; s[i] = -s[i]; }
+  if (!(spl > gmin && spl < gmax)) spl = fs / 15625.0;
+  double line_hz = fs / spl;
+  double chroma = (line_hz < 15680.0) ? 4433618.75 : 3579545.0;  // PAL vs NTSC colour subcarrier
+
   float lo = percentile(s, nd, 2.0), med = medianf(s, nd), thr = lo + 0.35f * (med - lo);
   int cap = (int)(nd / spl) + 8, *starts = (int *)malloc((size_t)cap * sizeof(int)), nstart = 0;
   int first = -1;
@@ -99,7 +124,7 @@ int aerorush_decode_iq(const short *raw, int ns, double fs, int color, int *argb
     starts[nstart++] = best; pos = best;
   }
 
-  float hn[63]; make_notch(hn, 63, fs, 3579545.0, 1.1e6);
+  float hn[63]; make_notch(hn, 63, fs, chroma, 1.1e6);
   float *tmp = (float *)malloc((size_t)nd * sizeof(float)); fir(cvbs, nd, hn, 63, tmp);
   float hl2[31]; make_lowpass(hl2, 31, fs, 3.2e6);
   float *luma = (float *)malloc((size_t)nd * sizeof(float)); fir(tmp, nd, hl2, 31, luma);
@@ -118,7 +143,7 @@ int aerorush_decode_iq(const short *raw, int ns, double fs, int color, int *argb
   float *Uf = color ? (float *)malloc((size_t)nstart * INT_W * sizeof(float)) : NULL;
   float *Vf = color ? (float *)malloc((size_t)nstart * INT_W * sizeof(float)) : NULL;
   int rows = 0, lastrow = -1, good = 0;
-  double fsc = 3579545.0;
+  double fsc = chroma;
   int bq0 = sw + (int)lround(0.6e-6 * fs), bq1 = bq0 + (int)lround(2.5e-6 * fs);
   int klp = (int)lround(fs / 1.2e6); if (klp % 2 == 0) klp++; int hk = klp / 2;
   for (int li = 0; li < nstart; li++) { int s0 = starts[li]; if (s0 + a1 > nd) continue;
