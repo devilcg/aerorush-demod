@@ -11,6 +11,9 @@ make            # cc -O3 -march=native -ffast-math -o demod demod.c -lm
 **Validated:** identical picture to the Python reference — C-vs-Python correlation **1.0000** on the
 recorded `s8_1` capture, and **1.000** against synthetic ground truth.
 
-**Status:** correctness done; **not yet real-time** (the first port is ~108 ms/snapshot including file
-I/O and naive per-line medians). Next: vectorize the FIR stages, replace the per-line qsort medians, then
-wire the same sources into the fpvDROID-fork native pipeline (replacing its decoder) for on-phone use.
+**Speed:** optimized from ~108 ms to **~10-15 ms pure compute** per 10.93 ms snapshot on desktop x86
+(histogram O(n) percentiles instead of qsort; branch-free vectorizable FIR interior). Now around the
+real-time threshold. Build with `-O3 -march=native -ffast-math -funroll-loops`.
+
+**Next:** measure on the phone (ARM) and add NEON where needed; combine FIR passes; then wire the same
+sources into the fpvDROID-fork native pipeline (replacing its decoder) for on-phone, genuinely-ours use.

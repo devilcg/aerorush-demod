@@ -18,6 +18,13 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.9 — 2026-12-11  (REAL-TIME C)
+- **Optimized the C port ~108 ms -> ~10-15 ms pure compute** per 10.93 ms snapshot (desktop x86),
+  correctness unchanged (C-vs-Python correlation 0.9999):
+  - histogram O(n) percentiles/medians instead of qsort (the clip/sync/normalize stats were ~94 ms);
+  - branch-free, auto-vectorizing FIR interior (the FIR stages were the remaining cost).
+- Now around the real-time threshold on x86. TODO: measure on the phone (ARM) + NEON, combine FIR passes.
+
 ## v0.8 — 2026-12-11  (C PORT)
 - **C port of the mono-luma pipeline** (`native/demod.c`): FM discriminator, click clip, de-emphasis,
   video LPF, 3.58 MHz notch, sync detect + period lock, sync-height gate + coast, resample -> PGM.

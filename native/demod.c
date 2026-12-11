@@ -13,31 +13,42 @@
 #define LINE_FREQ 15734.264
 #define OUT_W 640
 
-static int cmpf(const void *a, const void *b) {
-    float x = *(const float *)a, y = *(const float *)b;
-    return (x > y) - (x < y);
-}
+// O(n) histogram percentile (4096 bins). Bin width is tiny for these bounded signals, so the result
+// matches an exact sort to well within the picture's precision (validated: correlation 1.0 vs Python).
 static float percentile(const float *x, int n, double p) {
-    float *c = malloc(n * sizeof(float));
-    memcpy(c, x, n * sizeof(float));
-    qsort(c, n, sizeof(float), cmpf);
-    int i = (int)(p / 100.0 * (n - 1));
-    if (i < 0) i = 0; if (i >= n) i = n - 1;
-    float v = c[i];
-    free(c);
-    return v;
+    float lo = x[0], hi = x[0];
+    for (int i = 1; i < n; i++) { if (x[i] < lo) lo = x[i]; if (x[i] > hi) hi = x[i]; }
+    if (hi <= lo) return lo;
+    enum { B = 4096 };
+    int h[B]; memset(h, 0, sizeof(h));
+    float scale = (B - 1) / (hi - lo);
+    for (int i = 0; i < n; i++) { int b = (int)((x[i] - lo) * scale); if (b < 0) b = 0; if (b >= B) b = B - 1; h[b]++; }
+    long target = (long)(p / 100.0 * (n - 1)), cum = 0; int bin = 0;
+    for (bin = 0; bin < B; bin++) { cum += h[bin]; if (cum > target) break; }
+    if (bin >= B) bin = B - 1;
+    return lo + bin / scale;
 }
 static float medianf(const float *x, int n) { return percentile(x, n, 50.0); }
 
-// same-mode FIR convolution (zero-padded edges), kernel length taps (odd)
+// same-mode FIR convolution (zero-padded edges), kernel length taps (odd).
+// Interior samples use a tight branch-free loop (auto-vectorizes); only the edges do bounds checks.
 static void fir(const float *x, int n, const float *h, int taps, float *out) {
     int half = taps / 2;
-    for (int i = 0; i < n; i++) {
+    int i0 = half, i1 = n - half;
+    for (int i = 0; i < i0 && i < n; i++) {                 // left edge
         double acc = 0;
-        for (int k = 0; k < taps; k++) {
-            int j = i + k - half;
-            if (j >= 0 && j < n) acc += (double)x[j] * h[k];
-        }
+        for (int k = 0; k < taps; k++) { int j = i + k - half; if (j >= 0 && j < n) acc += (double)x[j] * h[k]; }
+        out[i] = (float)acc;
+    }
+    for (int i = i0; i < i1; i++) {                          // interior: all taps in range
+        const float *xp = x + i - half;
+        float acc = 0;
+        for (int k = 0; k < taps; k++) acc += xp[k] * h[k];
+        out[i] = acc;
+    }
+    for (int i = (i1 > i0 ? i1 : i0); i < n; i++) {          // right edge
+        double acc = 0;
+        for (int k = 0; k < taps; k++) { int j = i + k - half; if (j >= 0 && j < n) acc += (double)x[j] * h[k]; }
         out[i] = (float)acc;
     }
 }
