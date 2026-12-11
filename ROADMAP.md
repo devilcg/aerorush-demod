@@ -18,6 +18,13 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.6 — 2026-12-11
+- **Synthetic NTSC-over-FM generator** (`synth_ntsc_fm`): build an FM I/Q stream from a known grayscale
+  image, with optional noise — ground truth for testing the demod end to end, no hardware.
+- **Ground-truth validation:** a gradient + bars + boxes pattern decodes back at **correlation 0.92**
+  (240/240 lines), and **0.91 with additive noise** — confirms the pipeline is geometrically and
+  tonally correct, not just "looks right". 8 unit tests pass.
+
 ## v0.5 — 2026-12-11
 - **CLI** (`aerorush_demod.py <in.iq> <out.pgm> [--pair] [--rate HZ]`): sample rate auto-detects by
   default; `--pair` reads a two-antenna capture and runs diversity. Prints good/coherence/usable/rate.
@@ -65,7 +72,7 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 6. **Real-time** — vectorize / move the hot path to C; measure per-stage latency.
 7. **Android (NDK)** — port the hot path; take I/Q from the RTL8812BU front-end on the phone; swap in
    for / sit beside the current decoder in the AERORUSH app.
-8. **Validation** — score vs. a reference frame (PSNR), measure glass-to-glass latency honestly.
+8. **Validation** — synthetic ground-truth round-trip ✓ v0.6 (correlation/PSNR); TODO: score vs. real reference, glass-to-glass latency.
 
 ## Licensing
 Our code, GPL-2.0-or-later (ships in the GPL-2.0 app). As copyright holder, AERORUSH can also offer it

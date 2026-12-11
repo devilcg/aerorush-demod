@@ -226,6 +226,32 @@ def demodulate(iq_source: "Iterator[np.ndarray]", cfg: Optional[DemodConfig] = N
             yield fld
 
 
+def synth_ntsc_fm(image, cfg: Optional["DemodConfig"] = None, deviation_hz: float = 3_000_000.0,
+                  noise: float = 0.0, seed: int = 0):
+    """Synthesize an FM-modulated NTSC-over-FM I/Q stream from a known grayscale image (ground truth),
+    so the demodulator can be tested end to end without hardware. `image` is 2D (lines x cols), 0..1.
+    Levels: sync tip < black(0) < white(1). Returns complex64 baseband I/Q at cfg.sample_rate."""
+    cfg = cfg or DemodConfig()
+    fs = cfg.sample_rate if cfg.sample_rate > 0 else 15_360_000.0
+    img = np.clip(np.asarray(image, np.float32), 0.0, 1.0)
+    spl = int(round(fs / cfg.line_freq))
+    sync_w = int(round(4.7e-6 * fs))
+    a0 = int(round(9.4e-6 * fs)); aw = int(round(52.0e-6 * fs))
+    SYNC, BLACK, WHITE = -0.4, 0.0, 1.0
+    comp = np.full((img.shape[0], spl), BLACK, np.float32)
+    comp[:, :sync_w] = SYNC
+    xs = np.linspace(0, img.shape[1] - 1, aw)
+    for i in range(img.shape[0]):
+        comp[i, a0:a0 + aw] = BLACK + (WHITE - BLACK) * np.interp(xs, np.arange(img.shape[1]), img[i])
+    comp = comp.reshape(-1)
+    phase = np.cumsum(2 * np.pi * deviation_hz / fs * comp).astype(np.float64)
+    iq = np.exp(1j * phase).astype(np.complex64)
+    if noise > 0:
+        rng = np.random.default_rng(seed)
+        iq = iq + (noise * (rng.standard_normal(iq.size) + 1j * rng.standard_normal(iq.size))).astype(np.complex64)
+    return iq
+
+
 def detect_sample_rate(iq, candidates=(7_680_000.0, 15_360_000.0, 30_720_000.0),
                        line_freq: float = 15_734.264):
     """Auto-detect the I/Q sample rate from the NTSC line periodicity (line = 63.556 us, fixed in time).

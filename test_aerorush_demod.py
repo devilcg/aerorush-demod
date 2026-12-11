@@ -92,3 +92,21 @@ def test_auto_rate_demodulate():
     f = next(fm_ntsc.demodulate(iter([iq]), fm_ntsc.DemodConfig(sample_rate=0)))
     assert abs(f.meta["sample_rate"] - 15_360_000.0) < 1.0
     assert f.meta["good"] > 140
+
+
+def test_synth_roundtrip_recovers_image():
+    H, W = 240, 320
+    img = np.linspace(0, 1, W, dtype=np.float32)[None, :].repeat(H, 0).copy()
+    img[40:90, 220:300] = 0.9
+    img[150:200, 30:120] = 0.2
+    cfg = fm_ntsc.DemodConfig(sample_rate=15_360_000.0)
+    iq = fm_ntsc.synth_ntsc_fm(img, cfg, deviation_hz=3e6)
+    f = next(fm_ntsc.demodulate(iter([iq]), fm_ntsc.DemodConfig(sample_rate=0)))
+    assert f.meta["good"] > 200 and abs(f.meta["sample_rate"] - 15_360_000.0) < 1.0
+    dec = f.luma
+    tr = img[np.linspace(0, H - 1, dec.shape[0]).astype(int)]
+    ci = np.arange(W)
+    tr = np.stack([np.interp(np.linspace(0, W - 1, dec.shape[1]), ci, r) for r in tr])
+    a = dec - dec.mean(); b = tr - tr.mean()
+    corr = float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-9))
+    assert corr > 0.85
