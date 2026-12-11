@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22)
+project(aerorush C)
+add_library(aerorush SHARED aerorush_lib.c aerorush_jni.c)
+target_compile_options(aerorush PRIVATE -O3 -ffast-math)
+find_library(log-lib log)
+target_link_libraries(aerorush ${log-lib} m)
