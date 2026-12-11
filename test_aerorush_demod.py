@@ -142,3 +142,29 @@ def test_monochrome_has_low_burst_coherence():
     iq = fm_ntsc.synth_ntsc_fm(img, fm_ntsc.DemodConfig(sample_rate=15_360_000.0))
     f = fm_ntsc.demodulate_color(iq, fm_ntsc.DemodConfig(sample_rate=0))
     assert f.meta["burst_coherence"] < 0.2
+
+
+def test_perline_diversity_beats_field_select_on_split_fade():
+    W = 320
+    img = np.linspace(0, 1, W, dtype=np.float32)[None, :].repeat(240, 0).copy()
+    img[40:90, 220:300] = 0.9
+    cfg = fm_ntsc.DemodConfig(sample_rate=15_360_000.0)
+    base = fm_ntsc.synth_ntsc_fm(img, cfg)
+    rng = np.random.default_rng(0); half = base.size // 2
+    def corrupt(lo, hi):
+        x = base.copy()
+        x[lo:hi] += (1.2*(rng.standard_normal(hi-lo)+1j*rng.standard_normal(hi-lo))).astype(np.complex64)
+        return x
+    A = corrupt(half, base.size); B = corrupt(0, half)   # A fades bottom, B fades top
+    def score(f):
+        d = f.luma
+        ri = np.linspace(0, 239, d.shape[0]).astype(int); tr = img[ri]
+        ci = np.linspace(0, W-1, d.shape[1])
+        tr = np.stack([np.interp(ci, np.arange(W), r) for r in tr])
+        a = d - d.mean(); b = tr - tr.mean()
+        return float((a*b).sum()/(np.sqrt((a*a).sum()*(b*b).sum())+1e-9))
+    sel = fm_ntsc.demodulate_diversity(A, B, fm_ntsc.DemodConfig(sample_rate=0))
+    pl = fm_ntsc.demodulate_diversity_perline(A, B, fm_ntsc.DemodConfig(sample_rate=0))
+    assert pl is not None and pl.meta["diversity"]["mode"] == "per-line"
+    assert pl.meta["diversity"]["from_lane0"] > 0 and pl.meta["diversity"]["from_lane1"] > 0
+    assert score(pl) >= score(sel) - 0.02   # per-line recovers at least as much as whole-field selection

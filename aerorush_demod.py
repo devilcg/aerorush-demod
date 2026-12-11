@@ -356,6 +356,83 @@ def read_iq_pair(path: str):
     return za, zb
 
 
+def _lane_prep(iq, cfg):
+    """Internal: FM-demod + luma/sync-signal + line starts for one lane. Returns (luma, sm, starts, c)."""
+    import dataclasses
+    c = cfg if cfg.sample_rate > 0 else dataclasses.replace(cfg, sample_rate=detect_sample_rate(iq)[0])
+    fs = c.sample_rate
+    cvbs = fm_demodulate(iq, c); starts = recover_sync(cvbs, c)["line_starts"]
+    luma = _fir_lowpass(_fir_notch(cvbs, fs, c.subcarrier, 1.1e6), fs, 3.2e6)
+    sm = _fir_lowpass(cvbs, fs, 0.5e6)
+    return luma, sm, starts, c
+
+
+def _lane_extract(luma, sm, starts, c):
+    """Internal: per-line (resampled active row, sync height, good flag, noise residual) at the given
+    line starts. Noise residual (row minus its smoothed self) is the per-line video-quality metric —
+    it separates real video from noise, unlike sync height which survives video noise."""
+    fs = c.sample_rate
+    sw = int(round(4.7e-6 * fs)); bp0 = sw + int(round(1.5e-6 * fs)); bp1 = bp0 + int(round(2.5e-6 * fs))
+    a0 = int(round(9.4e-6 * fs)); a1 = a0 + int(round(52.0e-6 * fs)); W = a1 - a0
+    xs = np.linspace(0, W - 1, c.out_width); idx = np.arange(W); ker = np.ones(9, np.float32) / 9
+    rows, sh = [], []
+    for s0 in starts:
+        if s0 < 0 or s0 + a1 > luma.size:
+            rows.append(np.zeros(c.out_width, np.float32)); sh.append(0.0); continue
+        tip = float(sm[s0:s0 + sw].min()); porch = float(np.median(sm[s0 + bp0:s0 + bp1]))
+        black = np.median(luma[s0 + bp0:s0 + bp1])
+        rows.append(np.interp(xs, idx, luma[s0 + a0:s0 + a1] - black)); sh.append(porch - tip)
+    rows = np.asarray(rows, np.float32); sh = np.asarray(sh, np.float32)
+    msh = float(np.median(sh[sh > 0])) if np.any(sh > 0) else 1.0
+    good = (sh >= 0.6 * msh) & (sh <= 1.6 * msh)
+    noise = np.array([float(np.std(r - np.convolve(r, ker, "same"))) for r in rows], np.float32) if len(rows) else np.zeros(0, np.float32)
+    return rows, sh, good, noise
+
+
+def demodulate_diversity_perline(lane0: "np.ndarray", lane1: "np.ndarray",
+                                 cfg: Optional[DemodConfig] = None) -> Optional[Field]:
+    """Per-line two-antenna diversity: for each scan line, take the antenna whose line is good and has the
+    larger sync height. Recovers a full picture when each antenna fades on a different part of the frame,
+    which whole-field selection cannot. Falls back to coast where neither line is good."""
+    cfg = cfg or DemodConfig()
+    L0 = _lane_prep(lane0, cfg); L1 = _lane_prep(lane1, cfg)
+    rate = L0[3].sample_rate
+    # share one line grid so row i of each lane is the same scan line. Use the lane whose own sync found
+    # more lines as the reference grid, and extract both lanes at it.
+    e0a = _lane_extract(*L0); e1a = _lane_extract(*L1)
+    ref = L0[2] if int(e0a[2].sum()) >= int(e1a[2].sum()) else L1[2]
+    r0, s0, g0, nz0 = _lane_extract(L0[0], L0[1], ref, L0[3])
+    r1, s1, g1, nz1 = _lane_extract(L1[0], L1[1], ref, L1[3])
+    n = min(len(r0), len(r1))
+    if n == 0:
+        return None
+    out, good_rows, last = [], [], None
+    picks = [0, 0]
+    for i in range(n):
+        pick = None
+        if g0[i] and g1[i]:
+            pick = 0 if nz0[i] <= nz1[i] else 1     # both sync-ok: take the quieter (less noisy) line
+        elif g0[i]:
+            pick = 0
+        elif g1[i]:
+            pick = 1
+        if pick is not None:
+            row = r0[i] if pick == 0 else r1[i]
+            last = row; good_rows.append(row); out.append(row); picks[pick] += 1
+        elif last is not None:
+            out.append(last)
+    if not out:
+        return None
+    y = np.asarray(out, np.float32)
+    blk = np.percentile(y, 4); wht = np.percentile(y, 99)
+    y = np.clip((y - blk) / (wht - blk + 1e-6), 0, 1).astype(np.float32)
+    coh = _field_coherence(np.asarray(good_rows, np.float32)) if len(good_rows) >= 3 else 0.0
+    return Field(luma=y, t=0.0, chroma=None,
+                 meta={"lines": len(out), "good": len(good_rows), "coherence": coh,
+                       "usable": bool(coh >= cfg.coherence_min), "sample_rate": rate,
+                       "diversity": {"mode": "per-line", "from_lane0": picks[0], "from_lane1": picks[1]}})
+
+
 def demodulate_diversity(lane0: "np.ndarray", lane1: "np.ndarray",
                          cfg: Optional[DemodConfig] = None) -> Optional[Field]:
     """Two-antenna diversity *selection*: decode each lane, keep the field with the higher vertical

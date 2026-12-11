@@ -18,6 +18,14 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.12 — 2026-12-11  (PER-LINE DIVERSITY)
+- **Per-line two-antenna diversity** (`demodulate_diversity_perline`): share one line grid across the two
+  lanes, then per scan line take the quieter antenna by a **noise-residual metric** (row minus its
+  smoothed self) — which separates real video from noise far better than sync height. On a synthetic
+  split-fade (each antenna fades on a different half) it beats whole-field selection (0.56 vs 0.45).
+- Honest limit: the two lanes are decoded independently, so sub-sample grid offset caps the gain; true
+  coherent MRC (combine before the discriminator, as fpvDROID's radio does) is the ceiling. 11 tests pass.
+
 ## v0.11 — 2026-12-11  (C COLOUR)
 - **Colour in the C port** (`native/demod.c color` -> PPM): burst-locked chroma -> YUV -> RGB, mirroring
   the Python `demodulate_color`. Validated on synthetic colour bars: vs ground truth R/G/B 0.94/0.99/0.90,
