@@ -18,6 +18,14 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.10 — 2026-12-11  (INTEGRATION PLAN)
+- **Found the fpvDROID-fork seam** and wrote `docs/INTEGRATION.md`: our decoder takes `DemodBlock.d`
+  (the FM discriminator output — exactly our decoder's input) and emits `Frame` (720x484) through the
+  same `FrameSink`. So on-phone we reuse fpvDROID's mature radio (gain, 2-antenna combine/MRC) and swap
+  only the NTSC decode (Option A) — bringing our coherence gate + colour without regressing quality.
+- Plan ships the AERORUSH decoder as a **selectable** decoder first (menu toggle), A/B against fpvDROID
+  on live signal, default only once it matches/beats. Clean licensing (our copyright, GPL-2.0-or-later).
+
 ## v0.9 — 2026-12-11  (REAL-TIME C)
 - **Optimized the C port ~108 ms -> ~10-15 ms pure compute** per 10.93 ms snapshot (desktop x86),
   correctness unchanged (C-vs-Python correlation 0.9999):
@@ -93,8 +101,8 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
    so colour decodes to noise. Needs a known-colour capture to validate; may stay B&W for these cams.
 5. **Picture quality** — de-emphasis tuning, comb filter, despiker, dropout concealment.
 6. **Real-time** — C port ✓ v0.8 (correctness 1.0); TODO: vectorize FIRs + faster stats to hit real time.
-7. **Android (NDK)** — port the hot path; take I/Q from the RTL8812BU front-end on the phone; swap in
-   for / sit beside the current decoder in the AERORUSH app.
+7. **Android (NDK)** — plan in docs/INTEGRATION.md ✓ v0.10. Wrap demod.c as a FrontEnd::decode(d)->Frame,
+   add as a selectable decoder beside fpvDROID's, A/B on hardware. TODO: the wiring (needs the SDR).
 8. **Validation** — synthetic ground-truth round-trip ✓ v0.6 (correlation/PSNR); TODO: score vs. real reference, glass-to-glass latency.
 
 ## Licensing
