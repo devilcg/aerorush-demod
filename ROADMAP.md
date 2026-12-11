@@ -18,6 +18,13 @@ First working decode. On real FPV captures it produces a readable field (OSD, cr
 - numpy, pure software, tested on recorded I/Q (no hardware). 3 unit tests pass.
 - Scope: one snapshot → one partial field (~170 of 240 lines), **monochrome**.
 
+## v0.4 — 2026-12-11
+- **Sample-rate auto-detection** (`detect_sample_rate`): FFT autocorrelation of the FM-demod signal finds
+  the NTSC line period (63.556 us, fixed in time), so rate = lag * line_freq, snapped to a candidate.
+  Correct on all captures: 15.36 MS/s (s8_*, s4_3, t_a0c) and 30.72 MS/s (b5_0c). `demodulate` with
+  `sample_rate=0` auto-detects per block; the chosen rate is reported in `meta["sample_rate"]`.
+- 7 unit tests pass.
+
 ## v0.3 — 2026-12-11
 - **Field coherence metric** (`_field_coherence`): mean correlation between adjacent *good* scan lines
   (coasted duplicates excluded so it is not inflated). Live antenna ~0.5-0.9, dead/overloaded chain ~0.1.

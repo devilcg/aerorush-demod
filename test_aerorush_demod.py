@@ -77,3 +77,18 @@ def test_diversity_selection_recovers_content():
     d = f.meta["diversity"]
     assert max(d["lane0_coh"], d["lane1_coh"]) == (d["lane0_coh"] if d["picked"] == 0 else d["lane1_coh"])
     assert f.luma.std() > 0.05
+
+
+def test_detect_sample_rate():
+    r, lag = fm_ntsc.detect_sample_rate(fm_ntsc.read_iq_single(_find_iq("s8_1.iq")))
+    assert abs(r - 15_360_000.0) < 1.0
+    a, b = fm_ntsc.read_iq_pair(_find_iq("b5_0c.iq"))
+    r2, _ = fm_ntsc.detect_sample_rate(b)
+    assert abs(r2 - 30_720_000.0) < 1.0
+
+
+def test_auto_rate_demodulate():
+    iq = fm_ntsc.read_iq_single(_find_iq("s8_1.iq"))
+    f = next(fm_ntsc.demodulate(iter([iq]), fm_ntsc.DemodConfig(sample_rate=0)))
+    assert abs(f.meta["sample_rate"] - 15_360_000.0) < 1.0
+    assert f.meta["good"] > 140

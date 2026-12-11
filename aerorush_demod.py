@@ -213,10 +213,35 @@ def demodulate(iq_source: "Iterator[np.ndarray]", cfg: Optional[DemodConfig] = N
     cfg = cfg or DemodConfig()
     if np is None:
         raise RuntimeError("numpy is required to run the demodulator")
+    import dataclasses
     for block in iq_source:
-        cvbs = fm_demodulate(block, cfg)
-        sync = recover_sync(cvbs, cfg)
-        yield from decode_fields(cvbs, sync, cfg)
+        c = cfg
+        if cfg.sample_rate <= 0:                 # auto-detect the rate from the line periodicity
+            rate, _ = detect_sample_rate(block)
+            c = dataclasses.replace(cfg, sample_rate=rate)
+        cvbs = fm_demodulate(block, c)
+        sync = recover_sync(cvbs, c)
+        for fld in decode_fields(cvbs, sync, c):
+            fld.meta.setdefault("sample_rate", c.sample_rate)
+            yield fld
+
+
+def detect_sample_rate(iq, candidates=(7_680_000.0, 15_360_000.0, 30_720_000.0),
+                       line_freq: float = 15_734.264):
+    """Auto-detect the I/Q sample rate from the NTSC line periodicity (line = 63.556 us, fixed in time).
+    FFT autocorrelation of the FM-demod signal peaks at the line period in samples; rate = lag * line_freq,
+    snapped to the nearest candidate. Returns (rate, lag_samples)."""
+    x = np.asarray(iq, dtype=np.complex64)
+    v = np.angle(x[1:] * np.conj(x[:-1])).astype(np.float32)
+    v = v - v.mean()
+    n = 1 << int(np.ceil(np.log2(v.size * 2)))
+    F = np.fft.rfft(v, n)
+    ac = np.fft.irfft(F * np.conj(F), n)[:v.size]
+    lo = int((min(candidates) / line_freq) * 0.8)
+    hi = min(int((max(candidates) / line_freq) * 1.2), ac.size - 1)
+    lag = lo + int(np.argmax(ac[lo:hi]))
+    rate = lag * line_freq
+    return float(min(candidates, key=lambda c: abs(c - rate))), lag
 
 
 def read_iq_single(path: str) -> "np.ndarray":
