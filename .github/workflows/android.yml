@@ -154,3 +154,5 @@ jobs:
 # build: ntsc-field + chroma-cap
 
 # build: burst-average colour
+
+# build: colour killer
