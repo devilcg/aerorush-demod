@@ -72,6 +72,7 @@ class Settings(private val prefs: SharedPreferences) {
     var gogglesOutFit by pref("goggles_out_fit", FIT)        // how the picture fills the goggles: FIT / CROP (fill) / STRETCH
     var gogglesOutSize by pref("goggles_out_size", 1)        // index into GOGGLES_SIZES: default 1080p — the size that fills DJI Goggles 2
     var gogglesHighFps by pref("goggles_high_fps", false)    // false: 30 fps (default), true: 60 fps — encode at the field rate for lower latency + smoother motion
+    var urbDepthIdx by pref("urb_depth_idx", 0)             // index into URB_DEPTHS: SDR bulk-IN buffer depth (0 = Auto). Lower = less capture latency, higher = fewer drop-outs
     var aerorushDecoder by pref("aerorush_decoder", false)   // use the AERORUSH analog decoder instead of fpvDROID's (A/B)
     // goggles: their own size, in place of scale, and the pictures lined up with their lenses (-1..1, 0 in the middle)
     var gogglesScale by pref("goggles_scale", 1f)            // SCALE_MIN..SCALE_MAX
@@ -153,6 +154,9 @@ class Settings(private val prefs: SharedPreferences) {
         /** route 3 / goggles2: encoded resolutions — DJI Goggles 2 fills the view at 1080p (720p sits top-left; lower sizes block less in fast motion). */
         val GOGGLES_SIZES = listOf("720p" to (1280 to 720), "1080p" to (1920 to 1080), "540p" to (960 to 540), "480p" to (848 to 480))
         fun gogglesSize(index: Int): Pair<Int, Int> = GOGGLES_SIZES.getOrElse(index) { GOGGLES_SIZES[0] }.second
+        // SDR bulk-IN URB depth for latency A/B: label to transfer count (0 = pipeline default/auto).
+        val URB_DEPTHS = listOf("Auto" to 0, "256" to 256, "512" to 512, "768" to 768)
+        fun urbDepth(index: Int): Int = URB_DEPTHS.getOrElse(index) { URB_DEPTHS[0] }.second
         const val SCALE_MIN = 0.5f
         const val SCALE_MAX = 1.5f
         const val EYE_SHIFT_MAX = 0.08f

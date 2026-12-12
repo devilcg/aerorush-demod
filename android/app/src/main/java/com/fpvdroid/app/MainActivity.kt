@@ -226,6 +226,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         if (settings.gogglesOut) gogglesOut.start() else gogglesOut.stop()
         engine.setGogglesView(settings.aspect, settings.gogglesOutFit)
         engine.setAerorushDecoder(settings.aerorushDecoder)   // AERORUSH decoder A/B selection
+        engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx))   // SDR capture buffer depth (latency A/B)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -449,6 +450,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     /** AERORUSH: the analog decoder selection changed. */
     override fun onDecoder() = engine.setAerorushDecoder(settings.aerorushDecoder)
+    override fun onUrbDepth() { engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx)); retune() }  // new depth on the next stream
 
     override fun onPicture() = applyPicture()
 

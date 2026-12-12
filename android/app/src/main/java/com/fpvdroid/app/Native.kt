@@ -97,6 +97,9 @@ interface Engine {
     fun setGogglesView(aspect: Float, fit: Int) {}
     /** AERORUSH: use our own analog decoder (true) instead of fpvDROID's (false), for on-hardware A/B. */
     fun setAerorushDecoder(on: Boolean) {}
+
+    /** Latency A/B: override the SDR bulk-IN URB depth (0 = pipeline default). Takes effect on the next retune. */
+    fun setUrbDepth(depth: Int) {}
     /** Draw again (the Surface changed size). */
     fun redraw()
     /** Debug: a moving test picture in place of video (no adapter needed), for looking at the screen side alone. */
@@ -174,6 +177,7 @@ object Native : Engine {
     external override fun setGogglesSurface(surface: Surface?, width: Int, height: Int)
     external override fun setGogglesView(aspect: Float, fit: Int)
     external override fun setAerorushDecoder(on: Boolean)
+    external override fun setUrbDepth(depth: Int)
     external override fun redraw()
     external override fun testCard(on: Boolean)
     external override fun setDebugEnv(key: String, value: String)

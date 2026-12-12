@@ -91,6 +91,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         fun onGogglesOut() {}
         /** AERORUSH: the analog decoder selection changed. */
         fun onDecoder() {}
+        fun onUrbDepth() {}
         /** A picture switch changed. */
         fun onPicture()
         /** A signal setting changed. */
@@ -687,6 +688,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 s.gogglesHighFps = i == 1
                 on.onGogglesOut()
             }.sized(dpi(200f))))
+        // SDR capture buffer depth — the dominant latency term. Lower = less glass-to-glass delay; too low risks drop-outs.
+        p.addView(divider(context))
+        p.addView(SettingRow(context, "Capture buffer (latency)",
+            "SDR bulk-IN buffer depth. Lower = less glass-to-glass latency; raise it if the picture drops out. Auto picks the pipeline default.",
+            Segmented(context, Settings.URB_DEPTHS.map { it.first }, s.urbDepthIdx) { i ->
+                s.urbDepthIdx = i
+                on.onUrbDepth()
+            }.sized(dpi(280f))))
         // AERORUSH: pick the analog decoder (fpvDROID's mature one, or ours — for on-hardware A/B)
         p.addView(divider(context))
         p.addView(SettingRow(context, "Decoder", "Which analog decoder turns the signal into a picture",
