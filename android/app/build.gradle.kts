@@ -55,6 +55,11 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all { test ->
+                // -Pshots=<dir>: MenuScreenshotTest renders the menu UI to PNGs there (UI preview).
+                (findProperty("shots") as String?)?.let {
+                    test.systemProperty("fpvdroid.shots", it)
+                    test.outputs.upToDateWhen { false }
+                }
                 test.inputs.files(robolectricSdk)
                 test.doFirst {
                     test.systemProperty("robolectric.offline", "true")
