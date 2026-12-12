@@ -581,7 +581,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         UsbLink.State.REOPENING -> MenuState(Tone.BUSY, "Restarting the radio", link.message.ifEmpty { "A few seconds." })
         UsbLink.State.WAITING -> MenuState(Tone.WARN, "Trying again", link.message, "Try now")
         UsbLink.State.FAILED -> MenuState(Tone.ERROR, "Adapter problem", link.message, "Try again")
-        UsbLink.State.USB2 -> MenuState(Tone.WARN, "USB 2 link", "Video needs USB 3. Use a USB 3 OTG adapter or cable, with no hub.", "Try again")
+        UsbLink.State.USB2 -> MenuState(Tone.WARN, "USB 2 link", "Video needs USB 3 (20 MS/s). The adapter came up at USB 2. Check the OTG cable is USB 3, and if you're sharing the port with the goggles use a powered USB 3 hub.", "Try again")
         UsbLink.State.RUNNING -> MenuState()
     }
 
