@@ -331,7 +331,30 @@ def synth_ntsc_fm_color(rgb, cfg: Optional["DemodConfig"] = None, deviation_hz: 
     return iq
 
 
-def demodulate_color(iq, cfg: Optional["DemodConfig"] = None, chroma_gain: float = 0.5):
+def fit_subcarrier(cvbs, starts, fs, sc0, fs_notch=None, ppm=60.0, step=2.0):
+    """Lock the colour subcarrier to a free-running transmitter crystal. The FM video TX's colour crystal is not
+    disciplined, so the burst sits a few ppm off nominal; at nominal the per-line burst phase looks like noise
+    (low coherence) even when the colour is strong. Search a +/-ppm window for the subcarrier frequency that
+    maximises burst coherence (|field-averaged burst| / mean per-line amplitude) and return (freq, coherence).
+    Confirms andriishramko-fpv's issue #20 finding (crystal ~+20 ppm, R up to 0.994) independently."""
+    sw = int(round(4.7e-6 * fs)); bq0 = sw + int(round(0.6e-6 * fs)); bq1 = bq0 + int(round(2.5e-6 * fs))
+    chroma_bp = cvbs - _fir_notch(cvbs, fs, sc0, 1.1e6)
+    n = np.arange(cvbs.size)
+    best = (sc0, -1.0)
+    for off in np.arange(-ppm, ppm + 1e-9, step):
+        sc = sc0 * (1.0 + off / 1e6)
+        cde = chroma_bp * np.exp(-1j * 2 * np.pi * sc / fs * n)
+        b = np.array([cde[s0 + bq0:s0 + bq1].mean() for s0 in starts if s0 + bq1 <= cde.size])
+        if b.size == 0:
+            continue
+        inc = float(np.abs(b).mean())
+        bc = float(abs(b.mean())) / inc if inc > 1e-9 else 0.0
+        if bc > best[1]:
+            best = (sc, bc)
+    return best
+
+
+def demodulate_color(iq, cfg: Optional["DemodConfig"] = None, chroma_gain: float = 0.5, fit_crystal: bool = True):
     """Decode a colour NTSC-over-FM stream to RGB (burst-locked chroma). Returns a Field whose `chroma`
     is the (H, out_width, 3) RGB image, meta['color']=True and meta['burst_coherence'] in 0..1 (how
     phase-stable the colour burst is: ~1 for real colour, low for a monochrome source where chroma is
@@ -341,6 +364,10 @@ def demodulate_color(iq, cfg: Optional["DemodConfig"] = None, chroma_gain: float
     c = cfg if cfg.sample_rate > 0 else dataclasses.replace(cfg, sample_rate=detect_sample_rate(iq)[0])
     fs = c.sample_rate
     cvbs = fm_demodulate(iq, c); sync = recover_sync(cvbs, c); starts = sync["line_starts"]
+    sc_nominal = c.subcarrier
+    if fit_crystal and starts:                       # lock the free-running TX colour crystal (see fit_subcarrier)
+        sc_fit, _ = fit_subcarrier(cvbs, starts, fs, c.subcarrier)
+        c = dataclasses.replace(c, subcarrier=sc_fit)
     luma = _fir_lowpass(_fir_notch(cvbs, fs, c.subcarrier, 1.1e6), fs, 3.2e6)
     chroma_bp = cvbs - _fir_notch(cvbs, fs, c.subcarrier, 1.1e6)
     ref = np.exp(-1j * 2 * np.pi * c.subcarrier / fs * np.arange(cvbs.size)).astype(np.complex64)
@@ -395,7 +422,9 @@ def demodulate_color(iq, cfg: Optional["DemodConfig"] = None, chroma_gain: float
     rgb = np.clip(np.stack([Yn + 1.140 * Vf, Yn - 0.395 * Uf - 0.581 * Vf, Yn + 2.032 * Uf], -1), 0, 1).astype(np.float32)
     return Field(luma=Yn, t=0.0, chroma=rgb,
                  meta={"lines": len(Ys), "color": True, "burst_coherence": bc, "colour_killed": False,
-                       "vsync_line": vl, "sample_rate": fs, "note": "colour: field-averaged burst-locked chroma -> RGB"})
+                       "vsync_line": vl, "sample_rate": fs, "subcarrier": c.subcarrier,
+                       "subcarrier_ppm": (c.subcarrier / sc_nominal - 1.0) * 1e6,
+                       "note": "colour: field-averaged burst-locked chroma -> RGB"})
 
 
 def detect_sample_rate(iq, candidates=(7_680_000.0, 15_360_000.0, 30_720_000.0),
