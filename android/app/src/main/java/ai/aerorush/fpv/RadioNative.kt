@@ -20,8 +20,8 @@ object RadioNative {
         }.getOrDefault(false)
     }
 
-    /** Open the dongle by usbfs fd (libusb_wrap_sys_device). Returns 0 on success, negative on error. */
-    external fun open(fd: Int): Int
+    /** Open the dongle by usbfs fd (libusb_wrap_sys_device). Returns "" on success, else the error message. */
+    external fun open(fd: Int): String
 
     /** Sweep the band and lock the strongest analog channel near [preferHz] (0 = auto). */
     external fun scan(preferHz: Double)

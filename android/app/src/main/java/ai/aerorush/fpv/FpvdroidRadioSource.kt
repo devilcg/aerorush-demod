@@ -67,14 +67,14 @@ class FpvdroidRadioSource(private val ctx: Context, private val onStatus: (Strin
     private fun openDevice(dev: UsbDevice) {
         val c = usb.openDevice(dev) ?: run { onStatus("Could not open device"); return }
         conn = c
-        val rc = RadioNative.open(c.fileDescriptor)
-        if (rc == 0) {
+        val err = RadioNative.open(c.fileDescriptor)
+        if (err.isEmpty()) {
             opened = true
             onStatus("Connected ${hex(dev.vendorId)}:${hex(dev.productId)} — scan to find a channel")
         } else {
             opened = false
             c.close(); conn = null
-            onStatus("Radio open failed (code $rc)")
+            onStatus("Radio open failed: $err")
         }
     }
 

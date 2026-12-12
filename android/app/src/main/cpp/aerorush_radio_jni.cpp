@@ -4,12 +4,16 @@
 // open/scan/watch/tune/close and pulls the latest frame (getFrame) to draw. This is the same engine that works
 // under the AERORUSH toggle in the fork; here it is the app's own backend.
 #include <jni.h>
+#include <android/log.h>
 
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
+
+#define ARLOG(...) __android_log_print(ANDROID_LOG_INFO, "aerorush-radio", __VA_ARGS__)
 
 #include "radio.h"   // Radio, Kind, Diversity (fpvDROID)
 #include "video.h"   // Frame
@@ -44,19 +48,28 @@ std::unique_ptr<RadioHolder> g_rh;
 
 extern "C" {
 
-JNIEXPORT jint JNICALL
-Java_ai_aerorush_fpv_RadioNative_open(JNIEnv *, jclass, jint fd) {
+// Returns "" on success, else the error message (same contract as the fork's Native_open).
+JNIEXPORT jstring JNICALL
+Java_ai_aerorush_fpv_RadioNative_open(JNIEnv *e, jclass, jint fd) {
   std::lock_guard<std::mutex> lk(g_mu);
+  ARLOG("open: fd=%d", (int)fd);
   try {
     auto rh = std::make_unique<RadioHolder>();
     RadioHolder *p = rh.get();
     rh->radio = std::make_unique<Radio>([p](const Frame &f) { p->on_frame(f); });
     rh->radio->open(static_cast<int>(fd));
     g_rh = std::move(rh);
-    return 0;
+    ARLOG("open: ok");
+    return e->NewStringUTF("");
+  } catch (const std::exception &ex) {
+    g_rh.reset();
+    const char *w = ex.what();
+    ARLOG("open failed: %s", w && w[0] ? w : "(no message)");
+    return e->NewStringUTF(w && w[0] ? w : "open failed");
   } catch (...) {
     g_rh.reset();
-    return -1;
+    ARLOG("open failed: unknown exception");
+    return e->NewStringUTF("open failed (unknown)");
   }
 }
 
