@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "ai.aerorush.fpv"
+    namespace = "com.fpvdroid.app"   // fork UI code + manifest .MainActivity live here
     compileSdk = 35
     ndkVersion = "27.2.12479018"
 
