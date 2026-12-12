@@ -9,6 +9,18 @@
 entirely in software** — FM discriminator → NTSC sync and lines → colour. No analog receiver, no capture
 card.
 
+## Demo — on hardware (2026-12-12)
+
+Real 5.8 GHz **analog PAL** decoded live on a phone from an RTL8812BU Wi-Fi SDR — **rich colour at low
+latency**. It feels no different from a direct FPV RX feed; estimated glass-to-glass latency **~20–35 ms**
+(dominated by USB capture + display, not the decoder). The decoder runs line-by-line (strips) with a
+vertical flywheel, so there's no tearing or roll.
+
+<a href="docs/media/demo-low-latency.mp4"><img src="docs/media/demo-poster.png" width="300" alt="On-hardware demo — analog FPV decoded in colour on a phone"></a>
+
+▶ **[Watch the demo video](docs/media/demo-low-latency.mp4)** · more frames and the latency write-up in
+[`docs/reviews/`](docs/reviews/2026-12-12-streaming-decoder-latency.md).
+
 This is the **decoder** stage of the AERORUSH pipeline for watching **analog FPV in DJI Goggles 2**: the
 Wi-Fi SDR receives the 5.8 GHz signal, this code turns it into a picture, and the picture is sent to the
 goggles (the goggles-output side lives in the AERORUSH fpvDROID fork, not here). AERORUSH's own clean-room
