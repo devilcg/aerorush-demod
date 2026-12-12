@@ -118,4 +118,3 @@ jobs:
             --title "AERORUSH FPV debug — with SDR backend (latest)" \
             --notes "Standalone AERORUSH FPV app WITH the RTL8812BU SDR backend (wifi-sdr/devourer), auto-built from ${GITHUB_SHA}." \
             --prerelease
-          if-no-files-found: error
