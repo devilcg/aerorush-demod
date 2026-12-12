@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Robolectric's own downloader gets HTTP 429 from the Maven mirror; Gradle fetches the framework jar instead
+// and the tests run offline against it (functional UI/state-machine tests, no device needed).
+val robolectricSdk: Configuration by configurations.creating
+
 android {
     namespace = "com.fpvdroid.app"   // fork UI code + manifest .MainActivity live here
     compileSdk = 35
@@ -47,4 +51,22 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all { test ->
+                test.inputs.files(robolectricSdk)
+                test.doFirst {
+                    test.systemProperty("robolectric.offline", "true")
+                    test.systemProperty("robolectric.dependency.dir", robolectricSdk.singleFile.parent)
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.17")
+    robolectricSdk("org.robolectric:android-all-instrumented:15-robolectric-13954326-i7") { isTransitive = false }
 }
