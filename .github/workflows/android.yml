@@ -105,3 +105,16 @@ jobs:
           name: aerorush-fpv-sdr-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish rolling SDR debug release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk aerorush-fpv-sdr-debug.apk
+          gh release delete app-sdr-debug --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create app-sdr-debug aerorush-fpv-sdr-debug.apk \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AERORUSH FPV — own-tech SDR debug (latest)" \
+            --notes "Own-tech app (kepyur capture + our demodulator, no fpvDROID), from ${GITHUB_SHA}." \
+            --prerelease

@@ -23,6 +23,7 @@
 #include "receiver.h"    // wsdr::Receiver, RxSettings, BankMeta
 #include "stream88xx.h"  // wsdr::la_i, wsdr::la_q
 #include "logger.h"      // Logger, Logger_t
+#include "usbmode.h"     // wsdr::request_usb3_fd — the 8812BU enumerates USB2; 20 MS/s needs the SuperSpeed switch
 
 namespace {
 
@@ -85,6 +86,18 @@ std::unique_ptr<Bridge> g_bridge;
 }  // namespace
 
 extern "C" {
+
+// Switch the dongle to USB 3 (SuperSpeed) by fd, so 20 MS/s can stream. Returns the result name (+detail):
+// "Requested…" means it is re-enumerating — the caller must close the fd and reopen the new SuperSpeed device.
+// Uses kepyur/wifi-sdr's own helper (not fpvDROID).
+JNIEXPORT jstring JNICALL
+Java_ai_aerorush_fpv_SdrNative_usb3Switch(JNIEnv *e, jclass, jint fd) {
+  std::string detail;
+  const auto r = wsdr::request_usb3_fd(static_cast<int>(fd), &detail);
+  std::string out = wsdr::usb3_switch_name(r);
+  if (!detail.empty()) out += ": " + detail;
+  return e->NewStringUTF(out.c_str());
+}
 
 JNIEXPORT jint JNICALL
 Java_ai_aerorush_fpv_SdrNative_open(JNIEnv *e, jclass c, jint fd, jint vid, jint pid,

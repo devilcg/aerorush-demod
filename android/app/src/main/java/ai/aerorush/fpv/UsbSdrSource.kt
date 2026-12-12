@@ -9,30 +9,37 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import java.util.concurrent.Executors
 
 /**
  * Real SDR source over USB (RTL8812BU / Realtek 88xx raw-IQ dongle).
  *
- * OURS: the Android USB-host plumbing — discovery, runtime permission, open, and handing the usbfs
- * file descriptor to the native bridge. The chip bring-up, tuning and IQ streaming are done by the
- * reused GPL stack (wifi-sdr + devourer) behind [SdrNative], opened by fd via libusb_wrap_sys_device.
+ * OURS: the Android USB-host plumbing — discovery, runtime permission, the USB 3 (SuperSpeed) switch so
+ * 20 MS/s can stream, open, and handing the usbfs fd to the native bridge. The chip bring-up, tuning and
+ * IQ streaming are done by kepyur/wifi-sdr behind [SdrNative], opened by fd via libusb_wrap_sys_device.
+ * Nothing here comes from fpvDROID — the USB 3 switch is kepyur's own helper.
  *
- * Until the native backend is built (see docs/SDR-INTEGRATION.md), [SdrNative.open] returns a negative
- * handle: this source opens the device and reports status, but yields no samples, so the app stays on
- * the synthetic source.
+ * The 8812BU enumerates as USB 2 (≈5 MS/s max, too low for colour). So before opening we switch it to
+ * SuperSpeed; it re-enumerates, and we reopen the new device, then stream at 20 MS/s.
  */
 class UsbSdrSource(private val ctx: Context, private val onStatus: (String) -> Unit = {}) : RadioSource {
 
     override val name = "USB SDR (RTL8812BU)"
 
     private val VENDOR_REALTEK = 0x0BDA
-    private val rateSel = 4                       // 5 MS/s continuous on the 8812BU (USB2)
-    override val sampleRate = SdrNative.sampleRate(4)
+    private val rateSel = 2                        // 20 MS/s — enough for the 4.43 MHz colour subcarrier (needs USB 3)
+    override val sampleRate = SdrNative.sampleRate(2)
 
     private val usb get() = ctx.getSystemService(Context.USB_SERVICE) as UsbManager
+    private val ui = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "aerorush-usb").apply { isDaemon = true } }
     private var conn: UsbDeviceConnection? = null
     private var handle = -1
     @Volatile private var streaming = false
+    private var switchRequests = 0
     private var tunedFreq = 5917
 
     private val ACTION_PERM = "ai.aerorush.fpv.USB_PERMISSION"
@@ -40,10 +47,63 @@ class UsbSdrSource(private val ctx: Context, private val onStatus: (String) -> U
 
     override val locked: Boolean get() = streaming
 
+    private fun ours(d: UsbDevice) =
+        d.vendorId == VENDOR_REALTEK ||
+            (d.vendorId == 0x2357 && d.productId in setOf(0x0115, 0x012D, 0x0138))   // TP-Link Archer T4U/T3U (same chip)
+
     override fun open() {
-        val dev = usb.deviceList.values.firstOrNull { it.vendorId == VENDOR_REALTEK }
+        switchRequests = 0
+        connect()
+    }
+
+    private fun connect() {
+        val dev = usb.deviceList.values.firstOrNull { ours(it) }
         if (dev == null) { onStatus("No Realtek dongle found — plug it in via USB-OTG"); return }
-        if (usb.hasPermission(dev)) openDevice(dev) else requestPermission(dev)
+        if (!usb.hasPermission(dev)) { requestPermission(dev); return }
+        bringUp(dev)
+    }
+
+    private fun bringUp(dev: UsbDevice) {
+        val c = usb.openDevice(dev) ?: run { onStatus("Could not open device"); return }
+        conn = c
+        val fd = c.fileDescriptor
+        onStatus("Opening ${hex(dev.vendorId)}:${hex(dev.productId)}…")
+        worker.execute {
+            // USB 3 switch first so 20 MS/s can stream. "Requested" => re-enumerating: reopen the new device.
+            val sw = if (switchRequests < MAX_SWITCH) SdrNative.usb3Switch(fd) else "skipped"
+            if (sw.startsWith("Requested", ignoreCase = true)) {
+                ui.post {
+                    switchRequests++
+                    c.close(); conn = null
+                    onStatus("Switching to USB 3…")
+                    awaitSwitch()
+                }
+                return@execute
+            }
+            val h = SdrNative.open(fd, dev.vendorId, dev.productId, tunedFreq * 1e6, rateSel, 30.0)
+            ui.post {
+                handle = h
+                if (h >= 0) {
+                    streaming = true
+                    onStatus("Streaming ${hex(dev.vendorId)}:${hex(dev.productId)} @ ${(sampleRate / 1e6).toInt()} MS/s")
+                } else {
+                    c.close(); conn = null
+                    onStatus("Dongle open but stream failed (code $h)")
+                }
+            }
+        }
+    }
+
+    private fun awaitSwitch() {
+        val deadline = SystemClock.elapsedRealtime() + SWITCH_WAIT_MS
+        val poll = object : Runnable {
+            override fun run() {
+                if (usb.deviceList.values.any { ours(it) }) { connect(); return }
+                if (SystemClock.elapsedRealtime() >= deadline) { onStatus("No dongle after USB 3 switch — replug"); return }
+                ui.postDelayed(this, 1000)
+            }
+        }
+        ui.postDelayed(poll, 1200)
     }
 
     private fun requestPermission(dev: UsbDevice) {
@@ -55,7 +115,7 @@ class UsbSdrSource(private val ctx: Context, private val onStatus: (String) -> U
                 if (i.action != ACTION_PERM) return
                 val granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                 unregister()
-                if (granted) openDevice(dev) else onStatus("USB permission denied")
+                if (granted) connect() else onStatus("USB permission denied")
             }
         }
         val filter = IntentFilter(ACTION_PERM)
@@ -66,21 +126,8 @@ class UsbSdrSource(private val ctx: Context, private val onStatus: (String) -> U
 
     private fun unregister() { receiver?.let { runCatching { ctx.unregisterReceiver(it) } }; receiver = null }
 
-    private fun openDevice(dev: UsbDevice) {
-        val c = usb.openDevice(dev) ?: run { onStatus("Could not open device"); return }
-        conn = c
-        // Android path: hand the usbfs fd to the native stack (libusb_wrap_sys_device).
-        handle = SdrNative.open(c.fileDescriptor, dev.vendorId, dev.productId,
-            tunedFreq * 1e6, rateSel, 30.0)
-        if (handle >= 0) {
-            streaming = true
-            onStatus("Streaming ${hex(dev.vendorId)}:${hex(dev.productId)} @ ${(sampleRate / 1e6)} MS/s")
-        } else {
-            onStatus("Dongle open (${hex(dev.vendorId)}:${hex(dev.productId)}) — native SDR backend not built yet")
-        }
-    }
-
     override fun close() {
+        ui.removeCallbacksAndMessages(null)
         streaming = false
         if (handle >= 0) { SdrNative.close(handle); handle = -1 }
         unregister()
@@ -113,4 +160,9 @@ class UsbSdrSource(private val ctx: Context, private val onStatus: (String) -> U
     }
 
     private fun hex(v: Int) = "0x%04X".format(v)
+
+    private companion object {
+        const val MAX_SWITCH = 2
+        const val SWITCH_WAIT_MS = 14000L
+    }
 }

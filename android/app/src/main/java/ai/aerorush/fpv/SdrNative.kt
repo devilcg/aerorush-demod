@@ -12,6 +12,12 @@ package ai.aerorush.fpv
 object SdrNative {
     init { System.loadLibrary("aerorush") }
 
+    /**
+     * Switch the dongle to USB 3 (SuperSpeed) by fd so 20 MS/s can stream. Returns the result name (+detail):
+     * "Requested…" => re-enumerating, close the fd and reopen the new device. Uses kepyur's own helper.
+     */
+    external fun usb3Switch(fd: Int): String
+
     /** Returns a handle >= 0 on success, or < 0 if the backend isn't available/built. */
     external fun open(fd: Int, vid: Int, pid: Int, freqHz: Double, rateSel: Int, gainDb: Double): Int
 
