@@ -95,17 +95,19 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Run functional scenario tests
-        run: >
-          gradle -p android :app:testDebugUnitTest --no-daemon --stacktrace
-          --tests "com.fpvdroid.app.*ScenariosTest"
-          --tests "com.fpvdroid.app.KeepingUpTest"
+      - name: Run ALL unit tests
+        run: gradle -p android :app:testDebugUnitTest --no-daemon --stacktrace
+
+      - name: Android lint
+        run: gradle -p android :app:lintDebug --no-daemon --stacktrace
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-results
-          path: android/app/build/test-results/testDebugUnitTest/*.xml
+          path: |
+            android/app/build/test-results/testDebugUnitTest/*.xml
+            android/app/build/reports/lint-results-debug.*
           if-no-files-found: warn
 
   # Render the actual menu UI (MenuView) to PNGs with Robolectric and publish them as a release, so the
