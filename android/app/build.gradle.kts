@@ -18,10 +18,14 @@ android {
         ndk { abiFilters += ((findProperty("abi") as String?) ?: "arm64-v8a") }
         externalNativeBuild {
             cmake {
-                // -Psdr builds the real RTL8812BU SDR backend (wifi-sdr/devourer; needs mipsel binutils + xxd).
+                // -Psdr builds on fpvDROID's full engine: libfpvdroid.so (radio + GLES screen). Needs mipsel
+                // binutils + xxd and c++_static (the fork's STL). Only the `fpvdroid` target + its deps build.
                 if (findProperty("sdr") != null) {
                     arguments += "-DAERORUSH_SDR=ON"
-                    targets += "aerorush"   // only our lib (+ its deps) — not wifi-sdr's examples/tools
+                    arguments += "-DANDROID_STL=c++_static"
+                    targets += "fpvdroid"
+                } else {
+                    targets += "aerorush"
                 }
             }
         }

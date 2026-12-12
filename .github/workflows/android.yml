@@ -22,55 +22,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  debug-apk:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: ''   # skip the deprecated 'tools' package the default install trips on
-
-      - name: Install NDK + CMake
-        run: |
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" \
-            "ndk;27.2.12479018" "cmake;3.22.1"
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.11.1"
-
-      - name: Build debug APK
-        run: gradle -p android :app:assembleDebug --no-daemon --stacktrace
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aerorush-fpv-debug
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-
-      - name: Publish rolling debug release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk aerorush-fpv-debug.apk
-          gh release delete app-debug --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
-          gh release create app-debug aerorush-fpv-debug.apk \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --title "AERORUSH FPV debug (latest)" \
-            --notes "Standalone AERORUSH FPV app, auto-built from ${GITHUB_SHA}. Install aerorush-fpv-debug.apk on the phone." \
-            --prerelease
-
-  # Builds the app WITH the real RTL8812BU SDR backend (wifi-sdr/devourer/libusb). Needs the submodules and
-  # the mipsel binutils that assemble the chip's on-chip streamer. Separate from the main job so a backend
-  # build issue never blocks the stub APK release.
+  # The app is built on fpvDROID's full engine (libfpvdroid.so: radio + GLES screen). Needs the submodules and
+  # the mipsel binutils that assemble the chip's on-chip streamer.
   sdr-apk:
     runs-on: ubuntu-24.04
     steps:

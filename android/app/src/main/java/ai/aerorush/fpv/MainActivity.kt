@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -20,18 +22,26 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import com.fpvdroid.app.Engine
+import com.fpvdroid.app.RadioStatus
+import com.fpvdroid.app.UsbLink
+import com.fpvdroid.app.ViewOpts
 
 /**
- * Standalone AERORUSH FPV viewer. Full-screen decoded video + a slide-in menu with channel scan,
- * picture settings, and info. UI written from scratch (not derived from any other app); the picture
- * and the signal both come from our own decoder and synthesiser via [RadioSource].
+ * Standalone AERORUSH FPV viewer. Full-screen decoded video + a slide-in menu with channel scan, picture
+ * settings, and info.
+ *
+ * The radio runs on fpvDROID's proven engine (GPL-2.0, reused with attribution) via [com.fpvdroid.app.Native]
+ * and [UsbLink] — the same open->USB3 switch->capture->combine->streaming decode->GLES Surface path that works
+ * in the fork. setAerorushDecoder(true) selects our own analog decoder. This is why the dongle is recognised on
+ * plug-in just like fpvDROID. Our AERORUSH UI drives it.
  */
-class MainActivity : Activity() {
+class MainActivity : Activity(), UsbLink.Events {
 
+    private val engine: Engine = Engine.get()
+    private lateinit var link: UsbLink
     private lateinit var settings: Settings
-    private lateinit var view: DecoderView
-    private val synthetic = SyntheticRadioSource()
-    private var usbSource: FpvdroidRadioSource? = null
+    private lateinit var video: SurfaceView
     private lateinit var menu: ScrollView
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
@@ -39,55 +49,57 @@ class MainActivity : Activity() {
 
     private val ui = Handler(Looper.getMainLooper())
     private var menuOpen = false
-    private var tab = 0 // 0 signal, 1 picture, 2 about
+    private var tab = 0
+    private var viewGiven: ViewOpts? = null
+    private var scanOnUp = true          // first radio-up: scan to find a picture, like fpvDROID
+    private var testOn = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private val BG = 0xEE111418.toInt()
     private val ACCENT = 0xFF2BC4A0.toInt()
     private val DIM = 0xFF3A4048.toInt()
 
+    private fun channelHz() = Channels.freq(settings.band, settings.channel) * 1e6
+
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         settings = Settings(this)
+        engine.init(filesDir.absolutePath + "/aerorush.log")
 
         val root = FrameLayout(this)
 
-        view = DecoderView(this).apply {
-            source = synthetic
-            color = settings.color
-            fit = settings.fit
-        }
-        synthetic.color = settings.color
-        view.isClickable = true
-        view.setOnClickListener { if (menuOpen) toggleMenu() }   // tap video to dismiss the menu
-        root.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // Video surface — the native GLES Screen draws decoded frames straight onto it.
+        video = SurfaceView(this)
+        video.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(h: SurfaceHolder) { engine.setSurface(h.surface); applyView() }
+            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = engine.redraw()
+            override fun surfaceDestroyed(h: SurfaceHolder) { engine.setSurface(null) }
+        })
+        video.isClickable = true
+        video.setOnClickListener { if (menuOpen) toggleMenu() }
+        root.addView(video, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        // top status strip (tap toggles menu)
         status = TextView(this).apply {
             setPadding(dp(14), dp(10), dp(14), dp(10))
-            setTextColor(Color.WHITE)
-            setBackgroundColor(0x66000000)
-            textSize = 13f
+            setTextColor(Color.WHITE); setBackgroundColor(0x66000000); textSize = 13f
             setOnClickListener { toggleMenu() }
         }
         root.addView(status, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
 
-        // menu panel (right, hidden initially)
         menu = buildMenu()
-        root.addView(menu, FrameLayout.LayoutParams(dp(300), MATCH_PARENT, Gravity.END).apply {
-            // start off-screen
-        })
+        root.addView(menu, FrameLayout.LayoutParams(dp(300), MATCH_PARENT, Gravity.END))
         menu.visibility = View.GONE
 
         setContentView(root)
         goImmersive()
-        applyChannel()
         selectTab(0)
         startStatusLoop()
+
+        link = UsbLink(this, engine, this)
+        link.start()
     }
 
-    /** Hide the system status/nav bars so the phone's clock/Wi-Fi don't overlap our top strip. */
     private fun goImmersive() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.setDecorFitsSystemWindows(false)
@@ -98,12 +110,9 @@ class MainActivity : Activity() {
         } else {
             @Suppress("DEPRECATION")
             window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
         }
     }
 
@@ -117,34 +126,49 @@ class MainActivity : Activity() {
         menu.visibility = if (menuOpen) View.VISIBLE else View.GONE
     }
 
-    // ---- menu construction ----------------------------------------------------------------------
+    private val running get() = ::link.isInitialized && link.state == UsbLink.State.RUNNING
+
+    // ---------------------------------------------------------------- UsbLink.Events (radio lifecycle)
+    override fun onLinkChanged() { ui.post { refreshStatus() } }
+
+    override fun onRadioUp() {
+        // Apply our settings, then find a picture — the fork's onRadioUp -> applySignal + resume(scan).
+        engine.setAerorushDecoder(true)                  // our own analog decoder
+        engine.setPicture(true, true, true)              // comb, smooth lines, low-latency strips
+        engine.setGain(-1.0)                             // auto gain
+        engine.setDiversity(1)                           // combine both antennas
+        engine.setBlindSpotRepair(true)
+        engine.setOffsetTuning(false)
+        applyView()
+        if (testOn) { engine.testCard(true); return }
+        if (scanOnUp) { engine.scan(channelHz(), false); scanOnUp = false } else engine.watch(channelHz(), true, false)
+    }
+
+    private fun applyView() {
+        val v = ViewOpts(4f / 3f, settings.fit, 1f)
+        if (v == viewGiven) return
+        engine.setView(v); viewGiven = v
+    }
+
+    // ---------------------------------------------------------------- menu construction
     private fun buildMenu(): ScrollView {
-        val sv = ScrollView(this)
-        sv.setBackgroundColor(BG)
+        val sv = ScrollView(this); sv.setBackgroundColor(BG)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(24)) }
-
         col.addView(title("AERORUSH FPV"))
-        col.addView(sub("analog 5.8 GHz · clean-room decoder"))
-
-        // tab row
+        col.addView(sub("analog 5.8 GHz · AERORUSH decoder"))
         val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(10)) }
-        tabs.addView(tabButton("SIGNAL", 0))
-        tabs.addView(tabButton("PICTURE", 1))
-        tabs.addView(tabButton("SOURCE", 2))
-        tabs.addView(tabButton("ABOUT", 3))
+        tabs.addView(tabButton("SIGNAL", 0)); tabs.addView(tabButton("PICTURE", 1))
+        tabs.addView(tabButton("SOURCE", 2)); tabs.addView(tabButton("ABOUT", 3))
         col.addView(tabs)
-
         content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         col.addView(content)
-
         sv.addView(col, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         return sv
     }
 
     private val tabButtons = ArrayList<Button>()
     private fun tabButton(label: String, idx: Int): Button = Button(this).apply {
-        text = label; textSize = 12f; isAllCaps = true
-        setTextColor(Color.WHITE); setBackgroundColor(DIM)
+        text = label; textSize = 12f; isAllCaps = true; setTextColor(Color.WHITE); setBackgroundColor(DIM)
         layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
         setOnClickListener { selectTab(idx) }
         tabButtons.add(this)
@@ -154,15 +178,10 @@ class MainActivity : Activity() {
         tab = idx
         tabButtons.forEachIndexed { i, b -> b.setBackgroundColor(if (i == idx) ACCENT else DIM) }
         content.removeAllViews()
-        when (idx) {
-            0 -> buildSignal()
-            1 -> buildPicture()
-            2 -> buildSource()
-            3 -> buildAbout()
-        }
+        when (idx) { 0 -> buildSignal(); 1 -> buildPicture(); 2 -> buildSource(); 3 -> buildAbout() }
     }
 
-    // ---- SIGNAL tab (band / channel / scan) -----------------------------------------------------
+    // ---------------------------------------------------------------- SIGNAL tab
     private val bandButtons = ArrayList<Button>()
     private val chanButtons = ArrayList<Button>()
     private lateinit var freqLabel: TextView
@@ -175,7 +194,7 @@ class MainActivity : Activity() {
             bandRow.addView(Button(this).apply {
                 text = b; textSize = 13f; setTextColor(Color.WHITE)
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-                setOnClickListener { settings.band = b; applyChannel(); refreshSignalHighlights() }
+                setOnClickListener { settings.band = b; tuneChannel(); refreshSignalHighlights() }
                 bandButtons.add(this)
             })
         }
@@ -189,7 +208,7 @@ class MainActivity : Activity() {
                 row.addView(Button(this).apply {
                     text = (ch + 1).toString(); textSize = 13f; setTextColor(Color.WHITE)
                     layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-                    setOnClickListener { settings.channel = ch; applyChannel(); refreshSignalHighlights() }
+                    setOnClickListener { settings.channel = ch; tuneChannel(); refreshSignalHighlights() }
                     chanButtons.add(this)
                 })
             }
@@ -210,98 +229,68 @@ class MainActivity : Activity() {
         content.addView(scanResults)
 
         refreshSignalHighlights()
-        updateFreqLabel()
     }
 
     private fun refreshSignalHighlights() {
         bandButtons.forEach { it.setBackgroundColor(if (it.text == settings.band) ACCENT else DIM) }
         chanButtons.forEachIndexed { i, b -> b.setBackgroundColor(if (i == settings.channel) ACCENT else DIM) }
-        updateFreqLabel()
-    }
-
-    private fun updateFreqLabel() {
         if (::freqLabel.isInitialized)
             freqLabel.text = "${settings.band}${settings.channel + 1}   ${Channels.freq(settings.band, settings.channel)} MHz"
     }
 
-    private fun applyChannel() {
-        val f = Channels.freq(settings.band, settings.channel)
-        view.source.tune(f)   // synthetic: retune generator; radio engine: lock + decode this channel
+    /** Lock + decode the chosen channel (the fork's watch). No-op until the radio is up. */
+    private fun tuneChannel() {
+        testOn = false
+        if (running) engine.watch(channelHz(), true, false)
     }
 
+    /** Sweep + auto-lock the strongest analog channel (the fork's scan); results shown as tappable pilots. */
     private fun runScan() {
+        testOn = false
         scanResults.removeAllViews()
-        val busy = sectionLabel("scanning…"); scanResults.addView(busy)
-        val src = view.source
-        if (src.providesFrames) {
-            // Radio engine: sweep + auto-lock the strongest analog channel (connect→scan→lock, like the fork).
-            Thread {
-                src.scan(Channels.all().map { it.third }.toIntArray())
-                ui.post {
-                    scanResults.removeAllViews()
-                    scanResults.addView(sectionLabel(
-                        if (src.locked) "LOCKED — open the VIDEO tab" else "scanning… tap a channel to lock manually"))
-                }
-            }.start()
-            return
-        }
-        Thread {
-            val all = Channels.all()
-            val freqs = all.map { it.third }.toIntArray()
-            val rssi = synthetic.scan(freqs)
-            val ranked = all.indices.sortedByDescending { rssi[it] }.take(8)
-            ui.post {
-                scanResults.removeAllViews()
-                scanResults.addView(sectionLabel("STRONGEST CHANNELS"))
-                ranked.forEach { i ->
-                    val (b, ch, f) = all[i]
-                    scanResults.addView(rssiRow("$b${ch + 1}  $f", rssi[i]) {
-                        settings.band = b; settings.channel = ch; applyChannel(); refreshSignalHighlights()
-                    })
-                }
-            }
-        }.start()
+        if (!running) { scanResults.addView(sectionLabel("plug in the dongle first")); return }
+        scanResults.addView(sectionLabel("scanning…"))
+        engine.scan(channelHz(), false)
     }
 
-    private fun rssiRow(label: String, rssi: Int, onTap: () -> Unit): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(3), 0, dp(3)); setOnClickListener { onTap() }
+    private fun showPilots(st: RadioStatus) {
+        if (tab != 0 || !::scanResults.isInitialized) return
+        if (st.pilots.isEmpty()) return
+        scanResults.removeAllViews()
+        scanResults.addView(sectionLabel("FOUND CHANNELS — tap to watch"))
+        st.pilots.sortedByDescending { it.snrDb }.take(8).forEach { pl ->
+            val mhz = Math.round(pl.mhz).toInt()
+            val label = (pl.name.ifEmpty { "$mhz MHz" }) + "   ${mhz} MHz"
+            scanResults.addView(Button(this).apply {
+                text = label; textSize = 12f; setTextColor(Color.WHITE); setBackgroundColor(DIM)
+                layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(2)) }
+                setOnClickListener { if (running) engine.watch(pl.mhz * 1e6, true, false) }
+            })
         }
-        row.addView(TextView(this).apply { text = label; setTextColor(Color.WHITE); textSize = 12f; width = dp(92) })
-        val barBg = LinearLayout(this).apply { setBackgroundColor(0xFF23282E.toInt()) }
-        val bar = View(this).apply { setBackgroundColor(if (rssi > 60) ACCENT else 0xFFB7883A.toInt()) }
-        barBg.addView(bar, LinearLayout.LayoutParams(0, dp(12), rssi.toFloat()))
-        barBg.addView(View(this), LinearLayout.LayoutParams(0, dp(12), (100 - rssi).toFloat()))
-        row.addView(barBg, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(8), 0, dp(6), 0) })
-        row.addView(TextView(this).apply { text = rssi.toString(); setTextColor(0xFFAAB2BA.toInt()); textSize = 11f })
-        return row
     }
 
-    // ---- PICTURE tab ----------------------------------------------------------------------------
+    // ---------------------------------------------------------------- PICTURE tab
+    private var comb = true
     private fun buildPicture() {
         content.addView(sectionLabel("DECODER"))
         content.addView(TextView(this).apply {
-            text = "AERORUSH (clean-room)"; setTextColor(Color.WHITE); textSize = 15f; setPadding(0, 0, 0, dp(10))
+            text = "AERORUSH (our analog decoder)"; setTextColor(Color.WHITE); textSize = 15f; setPadding(0, 0, 0, dp(10))
         })
-
         content.addView(Switch(this).apply {
-            text = "  Colour"; setTextColor(Color.WHITE); textSize = 15f; isChecked = settings.color
+            text = "  Comb filter (sharper colour)"; setTextColor(Color.WHITE); textSize = 15f; isChecked = comb
             setPadding(0, dp(6), 0, dp(6))
-            setOnCheckedChangeListener { _, v -> settings.color = v; view.color = v; synthetic.color = v }
+            setOnCheckedChangeListener { _, v -> comb = v; engine.setPicture(comb, true, true) }
         })
-
         content.addView(sectionLabel("FIT"))
         val fitRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val labels = listOf("Fit", "Fill", "Stretch")
-        val btns = ArrayList<Button>()
+        val labels = listOf("Fit", "Fill", "Stretch"); val btns = ArrayList<Button>()
         labels.forEachIndexed { i, l ->
             fitRow.addView(Button(this).apply {
                 text = l; textSize = 12f; setTextColor(Color.WHITE)
                 setBackgroundColor(if (settings.fit == i) ACCENT else DIM)
                 layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
                 setOnClickListener {
-                    settings.fit = i; view.fit = i
+                    settings.fit = i; applyView()
                     btns.forEachIndexed { j, b -> b.setBackgroundColor(if (j == i) ACCENT else DIM) }
                 }
                 btns.add(this)
@@ -310,94 +299,71 @@ class MainActivity : Activity() {
         content.addView(fitRow)
     }
 
-    // ---- SOURCE tab (synthetic vs USB SDR) ------------------------------------------------------
+    // ---------------------------------------------------------------- SOURCE tab
     private lateinit var srcStatus: TextView
-    private val srcButtons = ArrayList<Button>()
-
     private fun buildSource() {
-        srcButtons.clear()
-        content.addView(sectionLabel("SIGNAL SOURCE"))
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(Button(this).apply {
-            text = "Synthetic"; textSize = 12f; setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-            setOnClickListener { useSynthetic() }
-            srcButtons.add(this)
-        })
-        row.addView(Button(this).apply {
-            text = "USB SDR"; textSize = 12f; setTextColor(Color.WHITE)
-            layoutParams = LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) }
-            setOnClickListener { useUsb() }
-            srcButtons.add(this)
-        })
-        content.addView(row)
-
-        srcStatus = TextView(this).apply {
-            setTextColor(0xFFC7CDD4.toInt()); textSize = 12f; setPadding(0, dp(10), 0, 0)
-        }
+        content.addView(sectionLabel("RADIO"))
+        srcStatus = TextView(this).apply { setTextColor(0xFFC7CDD4.toInt()); textSize = 13f; setPadding(0, dp(4), 0, dp(10)) }
         content.addView(srcStatus)
-        refreshSourceHighlights()
+        content.addView(Button(this).apply {
+            text = "TRY AGAIN"; textSize = 12f; setTextColor(Color.WHITE); setBackgroundColor(DIM)
+            layoutParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(0, dp(2), 0, dp(6)) }
+            setOnClickListener { if (::link.isInitialized) link.retryNow() }
+        })
+        content.addView(Switch(this).apply {
+            text = "  Test picture (no dongle)"; setTextColor(Color.WHITE); textSize = 15f; isChecked = testOn
+            setPadding(0, dp(6), 0, dp(6))
+            setOnCheckedChangeListener { _, v -> testOn = v; if (running) engine.testCard(v) }
+        })
+        refreshStatus()
     }
 
-    private fun refreshSourceHighlights() {
-        val onUsb = view.source is FpvdroidRadioSource
-        if (srcButtons.size == 2) {
-            srcButtons[0].setBackgroundColor(if (!onUsb) ACCENT else DIM)
-            srcButtons[1].setBackgroundColor(if (onUsb) ACCENT else DIM)
-        }
-        if (::srcStatus.isInitialized && !onUsb) srcStatus.text = "Synthetic generator — colour bars, no hardware needed."
-    }
-
-    private fun useSynthetic() {
-        usbSource?.close()
-        view.source = synthetic
-        refreshSourceHighlights()
-    }
-
-    private fun useUsb() {
-        val src = usbSource ?: FpvdroidRadioSource(applicationContext) { msg ->
-            ui.post { if (::srcStatus.isInitialized) srcStatus.text = "USB SDR: $msg" }
-        }.also { usbSource = it }
-        view.source = src
-        refreshSourceHighlights()
-        src.open()
-    }
-
-    override fun onDestroy() {
-        usbSource?.close()
-        super.onDestroy()
-    }
-
-    // ---- ABOUT tab ------------------------------------------------------------------------------
+    // ---------------------------------------------------------------- ABOUT tab
     private fun buildAbout() {
         content.addView(TextView(this).apply {
             setTextColor(0xFFC7CDD4.toInt()); textSize = 13f; setPadding(0, dp(4), 0, 0)
             text = "AERORUSH FPV\n\n" +
-                "Our own analog-FPV viewer. The picture is produced by our clean-room FM/NTSC " +
-                "decoder; nothing here is derived from other apps.\n\n" +
-                "Signal source: synthetic (built-in NTSC/FM generator) — the app runs and every " +
-                "screen is live without an SDR dongle, and it doubles as a decoder self-test.\n\n" +
-                "Channel scan and tuning go through a RadioSource interface. The USB SDR backend " +
-                "(RTL8812BU) is wired via fd: the chip bring-up and IQ streaming reuse the GPL " +
-                "wifi-sdr + devourer stack (attributed), feeding our decoder. Native build is the " +
-                "remaining step — see docs/SDR-INTEGRATION.md.\n\n" +
-                "License: GPL-2.0-or-later (GPL-2.0-only when linking the SDR stack)."
+                "Analog 5.8 GHz FPV viewer. The radio runs on the fpvDROID engine (RTL8812BU SDR over " +
+                "wifi-sdr/devourer, GPL-2.0, attributed): plug the dongle in via USB-OTG and it is found " +
+                "automatically, switched to USB 3, and brought up.\n\n" +
+                "The picture is produced by the AERORUSH analog decoder (setAerorushDecoder).\n\n" +
+                "SIGNAL: pick a band/channel or Scan to find the strongest. PICTURE: comb filter + fit.\n\n" +
+                "License: GPL-2.0-or-later."
         })
     }
 
-    // ---- status loop ----------------------------------------------------------------------------
+    // ---------------------------------------------------------------- status
     private fun startStatusLoop() {
         val tick = object : Runnable {
-            override fun run() {
-                val f = Channels.freq(settings.band, settings.channel)
-                status.text = "AERORUSH FPV   ·   ${settings.band}${settings.channel + 1} ${f}MHz   ·   lines ${view.lastGoodLines}   ·   ☰ menu"
-                ui.postDelayed(this, 250)
-            }
+            override fun run() { refreshStatus(); ui.postDelayed(this, 300) }
         }
         ui.post(tick)
     }
 
-    // ---- small view helpers ---------------------------------------------------------------------
+    private fun refreshStatus() {
+        val f = Channels.freq(settings.band, settings.channel)
+        val st = if (running) runCatching { RadioStatus.parse(engine.status()) }.getOrNull() else null
+        val line = when {
+            !::link.isInitialized -> "starting…"
+            link.state != UsbLink.State.RUNNING -> link.message.ifEmpty { link.state.name }
+            st == null -> "radio up"
+            st.video?.locked == true -> "locked ${Math.round(st.watchHz / 1e6).toInt()} MHz ${st.video!!.std}"
+            st.mode == RadioStatus.Mode.SCAN -> "scanning… ${st.scanStep}/${st.scanSteps}"
+            else -> "radio up"
+        }
+        status.text = "AERORUSH FPV   ·   ${settings.band}${settings.channel + 1} ${f}MHz   ·   $line   ·   ☰"
+        if (::srcStatus.isInitialized && tab == 2)
+            srcStatus.text = if (::link.isInitialized) "${link.state.name}: ${link.message}" else "starting…"
+        if (st != null) showPilots(st)
+    }
+
+    override fun onDestroy() {
+        ui.removeCallbacksAndMessages(null)
+        if (::link.isInitialized) link.stop()
+        super.onDestroy()
+    }
+
+    // ---------------------------------------------------------------- small view helpers
     private fun title(t: String) = TextView(this).apply {
         text = t; setTextColor(Color.WHITE); textSize = 20f; setTypeface(null, Typeface.BOLD)
     }
