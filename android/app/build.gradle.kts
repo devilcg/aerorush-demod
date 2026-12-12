@@ -16,7 +16,12 @@ android {
         versionName = "0.1.0"
         // phones are arm64; -Pabi=x86_64 builds for an emulator on a PC
         ndk { abiFilters += ((findProperty("abi") as String?) ?: "arm64-v8a") }
-        externalNativeBuild { cmake { } }
+        externalNativeBuild {
+            cmake {
+                // -Psdr builds the real RTL8812BU SDR backend (wifi-sdr/devourer; needs mipsel binutils + xxd).
+                if (findProperty("sdr") != null) arguments += "-DAERORUSH_SDR=ON"
+            }
+        }
     }
 
     externalNativeBuild {

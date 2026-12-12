@@ -74,3 +74,27 @@ status but produces no samples. The app stays on the synthetic source until the 
 
 devourer and wifi-sdr are GPL-2.0-only; libusb is LGPL-2.1. Our code is GPL-2.0-or-later. The APK that
 links them is GPL-2.0-only. Attribution is in the repo README and CREDITS.
+
+## Status — 2026-12-12: bridge written and validated against the API
+
+The native bridge (`android/app/src/main/cpp/aerorush_sdr.cpp`) is written and **compiles and links
+cleanly against the full wifi-sdr + devourer stack on the host** (Linux x86-64). All the API symbols
+resolve: `wsdr::Receiver` (open-by-fd, `start`/`set`/`stop`), `wsdr::la_i` / `la_q` (LA-word → 12-bit
+I/Q, path A), and devourer's `Logger`. wifi-sdr itself builds end to end (the MIPS16e2 on-chip streamer
+is assembled with `binutils-mipsel-linux-gnu` + `xxd`; `libwsdrcore.a`, `libdevourer.a`, `libiqdsp.a`).
+
+What the bridge does:
+- `open(fd, …)` → wraps the usbfs fd (`OpenOpts::sys_fd`), opens the Receiver with `RxSettings{freq,
+  rate_sel, gain_db, agc=false}`, and starts the stream.
+- The stream sink unpacks each 64-bit LA word to a 12-bit I/Q pair, **mixes off the ~5 MHz synthesiser
+  residual** (`BankMeta::shift_hz`) with an NCO so `read()` returns baseband IQ, and queues it in a ring.
+- `read()` pops interleaved int16 IQ (pull model for the app); `tune()` retunes; `close()` stops.
+
+### Remaining (Android build + hardware)
+
+1. **Android native build**: `CMakeLists.txt` gains an `AERORUSH_SDR` option. When ON it builds libusb
+   from source (usbfs backend, Android), `add_subdirectory` wifi-sdr, and the C++ bridge in place of the
+   stub. The host build proves the code and deps; the NDK arm64 cross-compile (as fpvDROID already does)
+   is the plumbing.
+2. **CI**: install `binutils-mipsel-linux-gnu` + `xxd`, build with `-DAERORUSH_SDR=ON`.
+3. **Hardware**: open the dongle from Kotlin (`UsbManager` → fd), feed `read()` IQ to the decoder, display.

@@ -2,3 +2,7 @@
 	path = sdr/wifi-sdr
 	url = https://github.com/gilankpam/wifi-sdr
 	branch = kepyur-base
+[submodule "sdr/libusb"]
+	path = sdr/libusb
+	url = https://github.com/libusb/libusb
+	branch = v1.0.29
