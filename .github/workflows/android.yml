@@ -107,3 +107,40 @@ jobs:
           name: test-results
           path: android/app/build/test-results/testDebugUnitTest/*.xml
           if-no-files-found: warn
+
+  # Render the actual menu UI (MenuView) to PNGs with Robolectric and publish them as a release, so the
+  # fpvDROID-style interface can be previewed without a device.
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Install SDK + NDK + CMake
+        run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Render UI screenshots
+        run: >
+          gradle -p android :app:testDebugUnitTest --no-daemon --stacktrace
+          --tests "com.fpvdroid.app.MenuScreenshotTest"
+          -Pshots=${{ github.workspace }}/ui-shots
+      - name: Publish screenshots release
+        if: always() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "${{ github.workspace }}"
+          ls -la ui-shots || true
+          zip -j ui-screenshots.zip ui-shots/*.png
+          gh release delete ui-screenshots --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh release create ui-screenshots ui-screenshots.zip \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "AeroRush FPV — UI screenshots" \
+            --notes "Rendered menu UI (MenuView) from ${GITHUB_SHA}." --prerelease
