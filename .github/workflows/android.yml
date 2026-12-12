@@ -174,3 +174,5 @@ jobs:
 # build: force notch for colour
 
 # build: fix R/B swap
+
+# build: goggles fps toggle
