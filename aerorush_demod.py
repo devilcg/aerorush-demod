@@ -142,6 +142,55 @@ def recover_sync(cvbs: "np.ndarray", cfg: DemodConfig) -> dict:
     return {"line_starts": starts, "spl": spl, "threshold": float(thr)}
 
 
+def find_vsync_line(cvbs, starts, fs, pal=False):
+    """Index into `starts` of the field's first broad (vertical-sync) pulse, or -1 (fpvDROID vert_sync.cpp,
+    ported). Each line's two half-lines are measured by the mean level over their middle (5.5..26 us),
+    normalised tip(0)..blank(1); q < 0.5 is "nearer the tip" = broad. A vertical sync is nb broad half-lines
+    in a row (NTSC 6, PAL 5) bounded by a non-broad half-line on each side, completed 3 lines after it began."""
+    s = _fir_lowpass(cvbs, fs, 0.3e6)
+    tip = float(np.percentile(s, 2.0)); blank = float(np.median(s)); depth = blank - tip
+    if depth <= 0.02:
+        return -1
+    us = 1e-6 * fs
+    spl = fs / 15_625.0
+    nb = 5 if pal else 6
+    q = []
+    for li, s0 in enumerate(starts):
+        for half in range(2):
+            h0 = s0 + half * 0.5 * spl
+            i0 = int(round(h0 + 5.5 * us)); i1 = int(round(h0 + 26.0 * us))
+            if 0 <= i0 and i1 <= s.size and i1 > i0:
+                q.append((s[i0:i1].mean() - tip) / depth)
+            else:
+                q.append(1.0)
+        n = len(q)
+        if n < 12:
+            continue
+        for even in range(2):
+            first = 7 - even
+            def broad(back):
+                return q[n - 1 - back] < 0.5
+            ok = (not broad(first + 1)) and (not broad(first - nb))
+            for k in range(nb):
+                if not ok:
+                    break
+                ok = broad(first - k)
+            if ok:
+                return li - 3
+    return -1
+
+
+def _frame_to_vsync(arrays, starts, cvbs, fs, pal=False, first_line=18):
+    """Roll row arrays so the picture starts just after the vertical sync (so the vertical blanking is not left
+    as a band in the middle/top). Returns the arrays unchanged if no vertical sync is found."""
+    vl = find_vsync_line(cvbs, starts, fs, pal)
+    if vl < 0:
+        return arrays, vl
+    n = arrays[0].shape[0]
+    off = (vl + first_line) % n
+    return [np.roll(a, -off, axis=0) for a in arrays], vl
+
+
 def decode_fields(cvbs: "np.ndarray", sync: dict, cfg: DemodConfig) -> Iterator[Field]:
     """Yield one Field (per ring snapshot here): resample each active line, TBC-clamp to the back porch,
     stack. Chroma is attempted only when cfg.color and a coherent burst is present (else None)."""
@@ -301,27 +350,52 @@ def demodulate_color(iq, cfg: Optional["DemodConfig"] = None, chroma_gain: float
     bp0 = sw + int(round(1.5e-6 * fs)); bp1 = bp0 + int(round(2.5e-6 * fs))
     xo = np.linspace(0, aw - 1, c.out_width); io = np.arange(aw)
     klp = int(round(fs / 1.2e6)); klp += (klp + 1) % 2; ker = np.ones(klp, np.float32) / klp
-    Ys, Us, Vs, bursts = [], [], [], []
+    # Pass 1: per-line luma, the raw (unrotated) chroma active region, and the line's burst phasor.
+    Ys, cacts, bursts = [], [], []
     for s0 in starts:
         if s0 + a0 + aw > cvbs.size:
             continue
         blk = np.median(luma[s0 + bp0:s0 + bp1])
-        Bb = cde[s0 + bq0:s0 + bq1].mean(); bursts.append(Bb)
-        cact = cde[s0 + a0:s0 + a0 + aw] * np.exp(-1j * (np.angle(Bb) - np.pi))   # burst(180) -> +U axis
-        cu = np.convolve(cact.real, ker, "same"); cv = np.convolve(cact.imag, ker, "same")
-        g = chroma_gain / (abs(Bb) + 1e-9)
+        bursts.append(cde[s0 + bq0:s0 + bq1].mean())
+        cacts.append(cde[s0 + a0:s0 + a0 + aw])                          # raw chroma, rotated once below
         Ys.append(np.interp(xo, io, luma[s0 + a0:s0 + a0 + aw] - blk))
-        Us.append(np.interp(xo, io, cu) * g); Vs.append(np.interp(xo, io, cv) * g)
     if not Ys:
         return None
-    Yf = np.asarray(Ys, np.float32); Uf = np.asarray(Us, np.float32); Vf = np.asarray(Vs, np.float32)
+    Yf = np.asarray(Ys, np.float32)
     blk = np.percentile(Yf, 4); wht = np.percentile(Yf, 99)
     Yn = np.clip((Yf - blk) / (wht - blk + 1e-6), 0, 1)
+
+    # Field-averaged burst (fpvDROID burst_lock / our Android aerorush_own_decode): the subcarrier is coherent
+    # line to line but each line's burst sits at the top of the FM band where noise is worst, so a per-line
+    # reference swings with the noise and the picture bands green/purple. Average every line's burst phasor into
+    # ONE field reference and draw all lines against it. Colour killer: when that coherent average is only a small
+    # fraction of the mean per-line amplitude, the "colour" is mostly noise -> draw monochrome, not noise-colour.
+    b = np.asarray(bursts)
+    coh = float(abs(b.mean())) if b.size else 0.0        # coherent (field-averaged) burst amplitude
+    inc = float(np.abs(b).mean()) if b.size else 0.0     # mean per-line amplitude (real burst + its noise)
+    bc = coh / inc if inc > 1e-9 else 0.0                # burst coherence: ~1 clean, ~0.1 pure noise
+    if bc < 0.20:
+        (Yn,), _ = _frame_to_vsync([Yn], starts, cvbs, fs)              # vertical framing
+        rgb = np.repeat(Yn[..., None], 3, axis=2).astype(np.float32)     # colour killer -> monochrome
+        return Field(luma=Yn, t=0.0, chroma=rgb,
+                     meta={"lines": len(Ys), "color": True, "burst_coherence": bc, "colour_killed": True,
+                           "sample_rate": fs, "note": "colour killer: coherent burst too weak -> monochrome"})
+    rot = np.exp(-1j * (np.angle(b.mean()) - np.pi)).astype(np.complex64)  # one field reference, burst(180)->+U
+    # Scale by the mean per-line burst amplitude, not the (small, on noise) coherent average: dividing by the
+    # coherent amplitude blows the gain up on a weak signal and amplifies chroma noise into rainbow speckle.
+    # inc is stable and ~= coh on a clean signal, so clean colour is unchanged.
+    g = chroma_gain / (inc + 1e-9)
+    Us, Vs = [], []
+    for cact in cacts:
+        cr = cact * rot
+        cu = np.convolve(cr.real, ker, "same"); cv = np.convolve(cr.imag, ker, "same")
+        Us.append(np.interp(xo, io, cu) * g); Vs.append(np.interp(xo, io, cv) * g)
+    Uf = np.asarray(Us, np.float32); Vf = np.asarray(Vs, np.float32)
+    (Yn, Uf, Vf), vl = _frame_to_vsync([Yn, Uf, Vf], starts, cvbs, fs)  # vertical framing (vsync -> top)
     rgb = np.clip(np.stack([Yn + 1.140 * Vf, Yn - 0.395 * Uf - 0.581 * Vf, Yn + 2.032 * Uf], -1), 0, 1).astype(np.float32)
-    b = np.asarray(bursts); bc = float(abs(np.mean(b / (np.abs(b) + 1e-9)))) if b.size else 0.0
     return Field(luma=Yn, t=0.0, chroma=rgb,
-                 meta={"lines": len(Ys), "color": True, "burst_coherence": bc,
-                       "sample_rate": fs, "note": "colour: burst-locked chroma -> RGB"})
+                 meta={"lines": len(Ys), "color": True, "burst_coherence": bc, "colour_killed": False,
+                       "vsync_line": vl, "sample_rate": fs, "note": "colour: field-averaged burst-locked chroma -> RGB"})
 
 
 def detect_sample_rate(iq, candidates=(7_680_000.0, 15_360_000.0, 30_720_000.0),
