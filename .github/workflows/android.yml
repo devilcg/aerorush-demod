@@ -72,7 +72,7 @@ jobs:
   # the mipsel binutils that assemble the chip's on-chip streamer. Separate from the main job so a backend
   # build issue never blocks the stub APK release.
   sdr-apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
