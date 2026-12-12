@@ -146,3 +146,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "AeroRush FPV — UI screenshots" \
             --notes "Rendered menu UI (MenuView) from ${GITHUB_SHA}." --prerelease
+
+# trigger: our-decoder-on-discriminator build
