@@ -31,7 +31,7 @@ class MainActivity : Activity() {
     private lateinit var settings: Settings
     private lateinit var view: DecoderView
     private val synthetic = SyntheticRadioSource()
-    private var usbSource: UsbSdrSource? = null
+    private var usbSource: FpvdroidRadioSource? = null
     private lateinit var menu: ScrollView
     private lateinit var status: TextView
     private lateinit var content: LinearLayout
@@ -226,12 +226,25 @@ class MainActivity : Activity() {
 
     private fun applyChannel() {
         val f = Channels.freq(settings.band, settings.channel)
-        synthetic.tune(f)
+        view.source.tune(f)   // synthetic: retune generator; radio engine: lock + decode this channel
     }
 
     private fun runScan() {
         scanResults.removeAllViews()
         val busy = sectionLabel("scanning…"); scanResults.addView(busy)
+        val src = view.source
+        if (src.providesFrames) {
+            // Radio engine: sweep + auto-lock the strongest analog channel (connect→scan→lock, like the fork).
+            Thread {
+                src.scan(Channels.all().map { it.third }.toIntArray())
+                ui.post {
+                    scanResults.removeAllViews()
+                    scanResults.addView(sectionLabel(
+                        if (src.locked) "LOCKED — open the VIDEO tab" else "scanning… tap a channel to lock manually"))
+                }
+            }.start()
+            return
+        }
         Thread {
             val all = Channels.all()
             val freqs = all.map { it.third }.toIntArray()
@@ -327,7 +340,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshSourceHighlights() {
-        val onUsb = view.source is UsbSdrSource
+        val onUsb = view.source is FpvdroidRadioSource
         if (srcButtons.size == 2) {
             srcButtons[0].setBackgroundColor(if (!onUsb) ACCENT else DIM)
             srcButtons[1].setBackgroundColor(if (onUsb) ACCENT else DIM)
@@ -342,7 +355,7 @@ class MainActivity : Activity() {
     }
 
     private fun useUsb() {
-        val src = usbSource ?: UsbSdrSource(applicationContext) { msg ->
+        val src = usbSource ?: FpvdroidRadioSource(applicationContext) { msg ->
             ui.post { if (::srcStatus.isInitialized) srcStatus.text = "USB SDR: $msg" }
         }.also { usbSource = it }
         view.source = src

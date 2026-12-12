@@ -23,4 +23,19 @@ interface RadioSource {
 
     /** True once the front end reports a locked analog signal (always true for synthetic). */
     val locked: Boolean get() = true
+
+    // ---- Push-frame sources (the fpvDROID radio engine decodes internally and hands us finished frames) ----
+
+    /** True if this source decodes internally and yields finished ARGB frames via [readFrame]. */
+    val providesFrames: Boolean get() = false
+
+    /** Current decoded frame width/height (0 until the first frame arrives). */
+    val frameW: Int get() = 0
+    val frameH: Int get() = 0
+
+    /** Lock + decode a channel centre [freqMhz] (push sources). Non-push sources use [tune] instead. */
+    fun watch(freqMhz: Int) {}
+
+    /** Fill [out] (ARGB_8888, length >= frameW*frameH) with the latest frame. Returns true if new. */
+    fun readFrame(out: IntArray): Boolean = false
 }
