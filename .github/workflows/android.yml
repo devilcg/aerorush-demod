@@ -181,3 +181,5 @@ jobs:
 # build: fix R/B swap
 
 # build: goggles fps toggle
+
+# retry publish
