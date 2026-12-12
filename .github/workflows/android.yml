@@ -44,7 +44,12 @@ jobs:
         run: sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
       - name: Install SDR toolchain (mipsel binutils for the on-chip streamer, xxd)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends binutils-mipsel-linux-gnu xxd
+        run: |
+          # The runner's Microsoft apt repo intermittently 403s; our packages are in the Ubuntu archive, so
+          # drop that repo and don't let a partial update fail the step.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*.list /etc/apt/sources.list.d/microsoft-prod.list || true
+          sudo apt-get update || true
+          sudo apt-get install -y --no-install-recommends binutils-mipsel-linux-gnu xxd
 
       - uses: gradle/actions/setup-gradle@v4
         with:
