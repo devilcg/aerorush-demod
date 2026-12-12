@@ -15,8 +15,9 @@
 
 #define ARLOG(...) __android_log_print(ANDROID_LOG_INFO, "aerorush-radio", __VA_ARGS__)
 
-#include "radio.h"   // Radio, Kind, Diversity (fpvDROID)
-#include "video.h"   // Frame
+#include "radio.h"    // Radio, Kind, Diversity (fpvDROID)
+#include "video.h"    // Frame
+#include "usbmode.h"  // request_usb3_fd — the 8812BU enumerates USB2; video needs the SuperSpeed switch
 
 using namespace kp;
 
@@ -47,6 +48,24 @@ std::unique_ptr<RadioHolder> g_rh;
 }  // namespace
 
 extern "C" {
+
+// Switch the dongle to USB 3 (SuperSpeed) by fd. Returns the result name (+detail), e.g. "Requested: ...".
+// On "Requested" the device re-enumerates: the caller must close the fd and reopen the new SuperSpeed device.
+JNIEXPORT jstring JNICALL
+Java_ai_aerorush_fpv_RadioNative_usb3Switch(JNIEnv *e, jclass, jint fd) {
+  std::string detail;
+  const auto r = wsdr::request_usb3_fd(static_cast<int>(fd), &detail);
+  std::string out = wsdr::usb3_switch_name(r);
+  if (!detail.empty()) out += ": " + detail;
+  ARLOG("usb3 switch: %s", out.c_str());
+  return e->NewStringUTF(out.c_str());
+}
+
+JNIEXPORT jboolean JNICALL
+Java_ai_aerorush_fpv_RadioNative_superspeed(JNIEnv *, jclass) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  return (g_rh && g_rh->radio && g_rh->radio->superspeed()) ? JNI_TRUE : JNI_FALSE;
+}
 
 // Returns "" on success, else the error message (same contract as the fork's Native_open).
 JNIEXPORT jstring JNICALL

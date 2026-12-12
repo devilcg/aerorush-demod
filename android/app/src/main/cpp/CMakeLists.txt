@@ -28,7 +28,8 @@ if(AERORUSH_SDR)
   get_filename_component(AERO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../.." ABSOLUTE)
   target_include_directories(aerorush PRIVATE
     ${AERO_ROOT}/third_party/fpvdroid/native/radio
-    ${AERO_ROOT}/third_party/fpvdroid/native/dsp)
+    ${AERO_ROOT}/third_party/fpvdroid/native/dsp
+    ${AERO_ROOT}/third_party/fpvdroid/third_party/wifi-sdr/src)
   target_link_libraries(aerorush fpvdroid_radio)
   target_compile_definitions(aerorush PRIVATE AERORUSH_SDR=1)
 endif()

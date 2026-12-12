@@ -20,8 +20,18 @@ object RadioNative {
         }.getOrDefault(false)
     }
 
+    /**
+     * Switch the dongle to USB 3 (SuperSpeed) by fd. The 8812BU enumerates as USB 2; video needs SuperSpeed.
+     * Returns the result name (+detail): "Requested…" means it is re-enumerating — close the fd and reopen the
+     * new device. "NotNeeded"/"Unsupported"/"AlreadyTried"/"Failed" mean carry on and open on the current link.
+     */
+    external fun usb3Switch(fd: Int): String
+
     /** Open the dongle by usbfs fd (libusb_wrap_sys_device). Returns "" on success, else the error message. */
     external fun open(fd: Int): String
+
+    /** True if the open adapter is on a SuperSpeed (USB 3) link — needed for full-rate video. */
+    external fun superspeed(): Boolean
 
     /** Sweep the band and lock the strongest analog channel near [preferHz] (0 = auto). */
     external fun scan(preferHz: Double)
