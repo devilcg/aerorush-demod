@@ -14,7 +14,7 @@ import android.widget.LinearLayout
  */
 @SuppressLint("ViewConstructor")
 internal class StatusLine(ctx: Context, onAction: () -> Unit) : LinearLayout(ctx) {
-    private val wordmark = label(ctx, "fpvDROID", 11f, Skin.TEXT_3, medium = true).apply { letterSpacing = 0.32f }
+    private val wordmark = label(ctx, "AERORUSH", 11f, Skin.TEXT_3, medium = true).apply { letterSpacing = 0.32f }
     val detail = label(ctx, "", 12.5f, Skin.TEXT_2).overPicture().apply {
         maxLines = 1   // a long message in full: the Signal tab
         ellipsize = TextUtils.TruncateAt.END

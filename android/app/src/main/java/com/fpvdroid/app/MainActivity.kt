@@ -574,8 +574,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     private fun linkHeadline(): MenuState = when (link.state) {
         UsbLink.State.NO_ADAPTER -> MenuState(Tone.IDLE, "No adapter", "Plug the Wi-Fi adapter into the phone's USB port.")
-        UsbLink.State.PERMISSION -> MenuState(Tone.BUSY, "Allow USB access", "Android is asking whether fpvDROID may use the adapter.")
-        UsbLink.State.DENIED -> MenuState(Tone.WARN, "USB access denied", "fpvDROID can't use the adapter without it.", "Ask again")
+        UsbLink.State.PERMISSION -> MenuState(Tone.BUSY, "Allow USB access", "Android is asking whether AERORUSH may use the adapter.")
+        UsbLink.State.DENIED -> MenuState(Tone.WARN, "USB access denied", "AERORUSH can't use the adapter without it.", "Ask again")
         UsbLink.State.SWITCHING -> MenuState(Tone.BUSY, "Switching to USB 3", "The adapter restarts itself. This takes a few seconds.")
         UsbLink.State.OPENING -> MenuState(Tone.BUSY, "Starting the radio", link.message.ifEmpty { "About five seconds." })
         UsbLink.State.REOPENING -> MenuState(Tone.BUSY, "Restarting the radio", link.message.ifEmpty { "A few seconds." })
@@ -921,7 +921,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         const val HDZERO_OVERLOAD_ADVICE = "The phone can't keep up with HDZero. Set Diversity to Best or Off."
         /** The VTX is in an HDZero [mode] ("1080p24") the decoder does not take (dsp/hdz/mode.h: the ones it does). */
         fun undecodedModeAdvice(mode: String) =
-            "The VTX is in $mode, which fpvDROID can't show yet. Set it to 720p60, 1080p30 or one of its 540p modes."
+            "The VTX is in $mode, which AERORUSH can't show yet. Set it to 720p60, 1080p30 or one of its 540p modes."
 
         /** The activity whose SurfaceView the native screen is drawing on, by its token (main thread only). */
         private var surfaceOwner: Any? = null

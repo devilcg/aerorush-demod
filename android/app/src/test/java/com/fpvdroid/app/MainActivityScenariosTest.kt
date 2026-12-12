@@ -260,7 +260,7 @@ class MainActivityScenariosTest : AppHarness() {
         click(preview())
         looper.idleFor(Duration.ofMillis(300))
         assertFalse(menu.isOpen)
-        assertEquals("fpvDROID can't use the adapter without it. Ask again", line)
+        assertEquals("AERORUSH can't use the adapter without it. Ask again", line)
         layOut()
         val r = IntArray(2).also { root.getLocationInWindow(it) }
         val a = IntArray(2).also { menu.statusLine.action.getLocationInWindow(it) }
