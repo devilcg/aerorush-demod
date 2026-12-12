@@ -162,3 +162,5 @@ jobs:
 # build: continuous relock + vbi
 
 # build: vsync-locked only
+
+# build: std window + coast
