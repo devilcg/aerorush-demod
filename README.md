@@ -11,6 +11,10 @@ card.
 
 ## Demo — on hardware (2026-12-12)
 
+<video src="https://github.com/devilcg/aerorush-demod/raw/main/docs/media/demo-aerorush-colour-v0.1.0.mp4" controls muted playsinline width="420"></video>
+
+*AERORUSH decoder on hardware — analog FPV decoded in colour to DJI Goggles 2 output ([download](docs/media/demo-aerorush-colour-v0.1.0.mp4) if the player doesn't load).*
+
 Real 5.8 GHz **analog PAL** decoded live on a phone from an RTL8812BU Wi-Fi SDR — **rich colour at low
 latency**. It feels no different from a direct FPV RX feed; estimated glass-to-glass latency **~20–35 ms**
 (dominated by USB capture + display, not the decoder). The decoder runs line-by-line (strips) with a
