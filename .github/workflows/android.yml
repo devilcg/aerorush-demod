@@ -152,3 +152,5 @@ jobs:
 # build: one-field decode
 
 # build: ntsc-field + chroma-cap
+
+# build: burst-average colour
