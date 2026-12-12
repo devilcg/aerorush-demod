@@ -148,3 +148,5 @@ jobs:
             --notes "Rendered menu UI (MenuView) from ${GITHUB_SHA}." --prerelease
 
 # trigger: our-decoder-on-discriminator build
+
+# build: one-field decode
