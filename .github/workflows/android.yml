@@ -156,3 +156,5 @@ jobs:
 # build: burst-average colour
 
 # build: colour killer
+
+# build: vsync framing
