@@ -57,6 +57,18 @@ where the picture stops being watchable:
 
 ![noise robustness](docs/images/05_noise_robustness.png)
 
+## Hardware — the SDR dongle
+
+You need a **USB 3.0 Wi-Fi adapter with the Realtek RTL8812BU chip** (AC1300 class), plus a USB 3 OTG
+adapter/cable to the phone. A cheap generic one works.
+
+- **Where to buy.** On [AliExpress](https://ko.aliexpress.com/), search the listings for
+  `RTL8812BU USB WiFi` or **`AC1300 RTL8812BU`** — the same-chipset dongles (with or without an external
+  antenna) come straight up.
+- **Check before you buy.** Some cheap AliExpress listings look identical but ship the slower
+  **RTL8811CU (AC600)** chip instead. Make sure the spec sheet clearly states **`RTL8812BU`** and
+  **USB 3.0** — the RTL8811CU / AC600 is not fast enough for the video.
+
 ## Use
 
 ```bash
