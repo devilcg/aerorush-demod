@@ -19,7 +19,10 @@ android {
         externalNativeBuild {
             cmake {
                 // -Psdr builds the real RTL8812BU SDR backend (wifi-sdr/devourer; needs mipsel binutils + xxd).
-                if (findProperty("sdr") != null) arguments += "-DAERORUSH_SDR=ON"
+                if (findProperty("sdr") != null) {
+                    arguments += "-DAERORUSH_SDR=ON"
+                    targets += "aerorush"   // only our lib + its deps — not wifi-sdr/devourer's examples
+                }
             }
         }
     }
