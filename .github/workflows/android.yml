@@ -150,3 +150,5 @@ jobs:
 # trigger: our-decoder-on-discriminator build
 
 # build: one-field decode
+
+# build: ntsc-field + chroma-cap
