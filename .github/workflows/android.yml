@@ -160,3 +160,5 @@ jobs:
 # build: vsync framing
 
 # build: continuous relock + vbi
+
+# build: vsync-locked only
