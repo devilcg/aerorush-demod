@@ -22,7 +22,9 @@ class DecoderView(ctx: Context) : SurfaceView(ctx), SurfaceHolder.Callback {
 
     private val w = 640
     private val h = 480
-    private val iq = ShortArray(265_000 * 2)
+    // ~2 PAL fields at 20 MS/s (one field = 400k complex). The batch decoder needs a whole field per call to
+    // find vertical sync; a smaller buffer gives it a fraction of a field and it decodes to noise.
+    private val iq = ShortArray(840_000 * 2)
     private val px = IntArray(w * h)
     private val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)

@@ -18,6 +18,8 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
+#include <chrono>
 #include <vector>
 
 #include "receiver.h"    // wsdr::Receiver, RxSettings, BankMeta
@@ -68,7 +70,18 @@ struct Bridge {
     ring[tail] = Q; tail = (tail + 1) % kRingCap;
     count += 2;
   }
+  // Block until a full maxComplex buffer is available (or ~250 ms timeout), then drain it. The batch decoder
+  // needs at least one whole field per call to find vertical sync; returning a partial buffer gives it a
+  // fraction of a field and it decodes to noise. At 20 MS/s a 2-field buffer fills in ~42 ms.
   int pop(int16_t *out, int maxComplex) {
+    const size_t want = static_cast<size_t>(maxComplex) * 2;
+    for (int tries = 0; tries < 125; tries++) {         // up to ~250 ms
+      {
+        std::lock_guard<std::mutex> lk(mu);
+        if (count >= want) break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
     std::lock_guard<std::mutex> lk(mu);
     int k = 0;
     while (count >= 2 && k < maxComplex) {
