@@ -158,3 +158,5 @@ jobs:
 # build: colour killer
 
 # build: vsync framing
+
+# build: continuous relock + vbi
