@@ -680,8 +680,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // Stream resolution: 1080p fills the goggle canvas (then use size/position to place the picture); 540p sends the
         // analog's own resolution, which the goggles place 1:1 at top-left (crispest, but small and not centred).
         p.addView(divider(context))
-        p.addView(SettingRow(context, "Goggles stream", "1080p fills the goggle (use size/position); 540p is top-left, 1:1 crisp",
-            Segmented(context, listOf("540p", "1080p"), if (s.gogglesStream1080) 1 else 0) { i ->
+        p.addView(SettingRow(context, "Goggles stream", "720p is the goggle's sweet spot (crisp, no blocks); 1080p fills more but the goggle softens it",
+            Segmented(context, listOf("720p", "1080p"), if (s.gogglesStream1080) 1 else 0) { i ->
                 s.gogglesStream1080 = i == 1
                 on.onGogglesOut()
             }.sized(dpi(200f))))
