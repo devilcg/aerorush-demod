@@ -92,6 +92,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         /** AERORUSH: the analog decoder selection changed. */
         fun onDecoder() {}
         fun onUrbDepth() {}
+        fun onGogglesSize() {}
         /** A picture switch changed. */
         fun onPicture()
         /** A signal setting changed. */
@@ -673,13 +674,12 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 s.gogglesOutFit = gFitCode[i]
                 on.onGogglesOut()
             }.sized(dpi(216f))))
+        // Goggles picture size: we always send the goggles' native 1080p (so it fills), and draw the picture centred
+        // within it at this scale. Smaller = crisper (closer to the analog's own resolution) with a black border; larger
+        // = fills more but softer. The goggles don't upscale a small frame, so this is how to enlarge/centre cleanly.
         p.addView(divider(context))
-        p.addView(SettingRow(context, "Goggles resolution",
-            "The size sent to the goggles. 1080p fills DJI Goggles 2; drop to 720p if fast motion blocks up",
-            Segmented(context, Settings.GOGGLES_SIZES.map { it.first }, s.gogglesOutSize) { i ->
-                s.gogglesOutSize = i
-                on.onGogglesOut()
-            }.sized(dpi(240f))))
+        p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% of the goggles screen" },
+            Settings.SCALE_MIN, Settings.SCALE_MAX, s.gogglesViewScale, 1f) { s.gogglesViewScale = it; on.onGogglesSize() })
         // Goggles frame rate: 60 fps encodes at the decoder's field rate (lower latency, smoother); 30 is safer on bandwidth
         p.addView(divider(context))
         p.addView(SettingRow(context, "Goggles frame rate",

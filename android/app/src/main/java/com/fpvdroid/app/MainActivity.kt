@@ -221,10 +221,11 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     /** route 3 / goggles2: start or stop the DJI Goggles 2 output per the setting, and push its fit to the renderer. */
     private fun applyGogglesOut() {
-        val (gw, gh) = Settings.gogglesSize(settings.gogglesOutSize)
-        gogglesOut.setSize(gw, gh, if (settings.gogglesHighFps) 60 else 30)
+        // Always encode the goggles' native 1920x1080 so our frame fills the goggle canvas; the picture is drawn
+        // centred within it at gogglesViewScale (black around it). The goggles blit our frame 1:1, they don't upscale.
+        gogglesOut.setSize(1920, 1080, if (settings.gogglesHighFps) 60 else 30)
         if (settings.gogglesOut) gogglesOut.start() else gogglesOut.stop()
-        engine.setGogglesView(settings.aspect, settings.gogglesOutFit)
+        engine.setGogglesView(settings.aspect, settings.gogglesOutFit, settings.gogglesViewScale)
         engine.setAerorushDecoder(settings.aerorushDecoder)   // AERORUSH decoder A/B selection
         engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx))   // SDR capture buffer depth (latency A/B)
     }
@@ -442,7 +443,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onView() {
         applyView()
         applyBrightness()
-        engine.setGogglesView(settings.aspect, settings.gogglesOutFit)   // the goggles follow the camera's 4:3/16:9
+        engine.setGogglesView(settings.aspect, settings.gogglesOutFit, settings.gogglesViewScale)   // the goggles follow the camera's 4:3/16:9
     }
 
     /** route 3 / goggles2: the DJI Goggles output toggle or its fit changed. */
@@ -451,6 +452,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     /** AERORUSH: the analog decoder selection changed. */
     override fun onDecoder() = engine.setAerorushDecoder(settings.aerorushDecoder)
     override fun onUrbDepth() { engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx)); retune() }  // new depth on the next stream
+    override fun onGogglesSize() = engine.setGogglesView(settings.aspect, settings.gogglesOutFit, settings.gogglesViewScale)  // live, next frame
 
     override fun onPicture() = applyPicture()
 

@@ -72,6 +72,7 @@ class Settings(private val prefs: SharedPreferences) {
     var gogglesOutFit by pref("goggles_out_fit", FIT)        // how the picture fills the goggles: FIT / CROP (fill) / STRETCH
     var gogglesOutSize by pref("goggles_out_size", 1)        // index into GOGGLES_SIZES: default 1080p — the size that fills DJI Goggles 2
     var gogglesHighFps by pref("goggles_high_fps", false)    // false: 30 fps (default), true: 60 fps — encode at the field rate for lower latency + smoother motion
+    var gogglesViewScale by pref("goggles_view_scale", 1f)   // picture size within the goggles 1080p frame (SCALE_MIN..SCALE_MAX): smaller = crisper + black border
     var urbDepthIdx by pref("urb_depth_idx", 0)             // index into URB_DEPTHS: SDR bulk-IN buffer depth (0 = Auto). Lower = less capture latency, higher = fewer drop-outs
     var aerorushDecoder by pref("aerorush_decoder", false)   // use the AERORUSH analog decoder instead of fpvDROID's (A/B)
     // goggles: their own size, in place of scale, and the pictures lined up with their lenses (-1..1, 0 in the middle)
