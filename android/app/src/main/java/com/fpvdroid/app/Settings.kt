@@ -73,7 +73,7 @@ class Settings(private val prefs: SharedPreferences) {
     var gogglesOutSize by pref("goggles_out_size", 1)        // index into GOGGLES_SIZES: default 1080p — the size that fills DJI Goggles 2
     var gogglesHighFps by pref("goggles_high_fps", false)    // false: 30 fps (default), true: 60 fps — encode at the field rate for lower latency + smoother motion
     var gogglesStreamIdx by pref("goggles_stream_idx", 1) // index into GOGGLES_STREAM: 0=540p, 1=720p (default, goggle sweet spot), 2=1080p
-    var gogglesViewScale by pref("goggles_view_scale", 0.94f)// picture size within the goggles frame; 0.94 default (80-94% is the sweet spot: crisp, no crop)
+    var gogglesViewScale by pref("goggles_view_scale", 0.90f)// picture size within the goggles frame; 0.94 default (80-94% is the sweet spot: crisp, no crop)
     var gogglesOffX by pref("goggles_off_x", 0.13f)          // move the goggles picture right to offset the goggle placing the 720p frame left; user-adjustable
     var gogglesOffY by pref("goggles_off_y", 0f)             // move the goggles picture: -down .. +up (0 = centre)
     var urbDepthIdx by pref("urb_depth_idx", 0)             // index into URB_DEPTHS: SDR bulk-IN buffer depth (0 = Auto). Lower = less capture latency, higher = fewer drop-outs

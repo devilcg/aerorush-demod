@@ -687,7 +687,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             }.sized(dpi(220f))))
         p.addView(divider(context))
         p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% \u2014 80-94% is the sweet spot (crisp; above that it softens)" },
-            0.4f, 1.3f, s.gogglesViewScale, 0.94f) { s.gogglesViewScale = it; on.onGogglesSize() })
+            0.4f, 1.3f, s.gogglesViewScale, 0.90f) { s.gogglesViewScale = it; on.onGogglesSize() })
         // Move the picture on the black canvas (horizontal / vertical), like adjusting a projector image.
         p.addView(divider(context))
         p.addView(sliderRow("Goggles horizontal", { "Move the picture left or right" }, -0.5f, 0.5f, s.gogglesOffX, 0f,
