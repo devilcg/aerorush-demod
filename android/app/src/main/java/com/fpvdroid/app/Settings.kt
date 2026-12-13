@@ -72,7 +72,7 @@ class Settings(private val prefs: SharedPreferences) {
     var gogglesOutFit by pref("goggles_out_fit", FIT)        // how the picture fills the goggles: FIT / CROP (fill) / STRETCH
     var gogglesOutSize by pref("goggles_out_size", 1)        // index into GOGGLES_SIZES: default 1080p — the size that fills DJI Goggles 2
     var gogglesHighFps by pref("goggles_high_fps", false)    // false: 30 fps (default), true: 60 fps — encode at the field rate for lower latency + smoother motion
-    var gogglesStream1080 by pref("goggles_stream_1080", false) // false: 1280x720 (default, the goggle sweet spot: crisp, no blocks); true: 1920x1080
+    var gogglesStreamIdx by pref("goggles_stream_idx", 1) // index into GOGGLES_STREAM: 0=540p, 1=720p (default, goggle sweet spot), 2=1080p
     var gogglesViewScale by pref("goggles_view_scale", 1f)   // picture size within the goggles frame (1 = fill height; lower = smaller + black border)
     var gogglesOffX by pref("goggles_off_x", 0f)             // move the goggles picture on the black canvas: -left .. +right (0 = centre)
     var gogglesOffY by pref("goggles_off_y", 0f)             // move the goggles picture: -down .. +up (0 = centre)
@@ -157,6 +157,8 @@ class Settings(private val prefs: SharedPreferences) {
 
         /** route 3 / goggles2: encoded resolutions — DJI Goggles 2 fills the view at 1080p (720p sits top-left; lower sizes block less in fast motion). */
         val GOGGLES_SIZES = listOf("720p" to (1280 to 720), "1080p" to (1920 to 1080), "540p" to (960 to 540), "480p" to (848 to 480))
+        // Goggles stream resolution (encoder/canvas): 720p is the sweet spot the goggle shows crisply; 540p crispest-small; 1080p fills but softer.
+        val GOGGLES_STREAM = listOf("540p" to (960 to 540), "720p" to (1280 to 720), "1080p" to (1920 to 1080))
         fun gogglesSize(index: Int): Pair<Int, Int> = GOGGLES_SIZES.getOrElse(index) { GOGGLES_SIZES[0] }.second
         // SDR bulk-IN URB depth for latency A/B: label to transfer count (0 = pipeline default/auto).
         val URB_DEPTHS = listOf("Auto" to 0, "256" to 256, "512" to 512, "768" to 768)

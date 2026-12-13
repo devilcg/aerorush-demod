@@ -195,3 +195,5 @@ jobs:
 # build: goggles stream toggle
 
 # build: 720p sweet spot default
+
+# build: 540/720/1080 toggle
