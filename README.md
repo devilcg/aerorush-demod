@@ -73,7 +73,37 @@ adapter/cable to the phone. A cheap generic one works.
   **RTL8811CU (AC600)** chip instead. Make sure the spec sheet clearly states **`RTL8812BU`** and
   **USB 3.0** — the RTL8811CU / AC600 is not fast enough for the video.
 
-## Use
+## The app — analog FPV into DJI Goggles 2 / Integra
+
+The Android app receives the 5.8 GHz analog video on the Wi-Fi SDR, decodes it, and sends it to a
+**DJI Goggles 2 / Integra** over USB in **More › DJI Virtual Flight** mode.
+
+**How to connect (hardware):**
+
+```
+phone ──OTG──> powered USB hub ──> Wi-Fi SDR dongle (RTL8812BU)
+                               └──> DJI Goggles 2 / Integra
+```
+
+1. Use a **powered** USB hub (the dongle and goggles together need more than the phone can supply).
+2. Plug the **Wi-Fi SDR dongle** and the **goggles** into the hub.
+3. Connect the goggles with a **USB-A cable** — **C-to-C does not work**.
+4. Power the goggles on and open **More › DJI Virtual Flight**.
+
+**Using it:**
+
+- **Connection.** The Goggles 2 / Integra are detected automatically; the app keeps retrying the
+  handshake, so the picture appears once Virtual Flight is open. If it doesn't, toggle the
+  **DJI Goggles 2 output** off and on in the **View** tab.
+- **Goggles size.** Default **90%** is the sweet spot. Adjust to taste — turn it up until the picture
+  starts to go soft/noisy, then back off.
+- **Centering.** Use the **horizontal / vertical** sliders to move the picture. Note: the Goggles 2
+  place our frame toward one side, so a perfectly centered image is not possible — the sliders get it
+  close.
+- **Stream resolution.** **720p** is the goggle's sweet spot (crisp, no blocks). **540p** and **1080p**
+  work too, but upscaling the low-line analog source to them loses sharpness.
+
+## Use (the command-line decoder)
 
 ```bash
 # single-antenna capture (sample rate auto-detected)
