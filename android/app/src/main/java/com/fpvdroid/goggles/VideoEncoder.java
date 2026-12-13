@@ -132,6 +132,16 @@ final class VideoEncoder {
         try { c.setParameters(b); } catch (IllegalStateException ignored) { }
     }
 
+    /** Lowers the target bitrate live, without a restart — so no new SPS is emitted and the goggles
+     *  don't re-read the stream and re-scale the picture (which looks like a crispness flip). */
+    void setBitrate(int bps) {
+        MediaCodec c = codec;
+        if (c == null) return;
+        Bundle b = new Bundle();
+        b.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps);
+        try { c.setParameters(b); } catch (IllegalStateException ignored) { }
+    }
+
     private void drain() {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         try {

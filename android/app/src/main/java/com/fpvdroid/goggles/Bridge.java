@@ -47,6 +47,7 @@ final class Bridge implements VideoEncoder.Sink {
     static final int[][] LADDER = {{6_000_000, 30}, {5_000_000, 34}, {4_000_000, 38}, {3_000_000, 42},
             {2_500_000, 46}, {2_000_000, 50}};
     private int step;
+    private boolean dynamicTried;   // we already tried a live bitrate drop at this step; next oversize falls back to a restart
     private final BlockingQueue<byte[]> incoming = new ArrayBlockingQueue<>(256);
     private final BlockingQueue<byte[]> frames = new ArrayBlockingQueue<>(4);
     private final java.util.Map<byte[], Long> drawnAt = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
@@ -171,8 +172,18 @@ final class Bridge implements VideoEncoder.Sink {
                     ui.status("A " + (AnnexB.isIdr(au) ? "keyframe" : "P-frame") + " of " + au.length
                             + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
                             + "-byte limit: not sent, sending goes on from the next keyframe.");
-                    if (step + 1 < LADDER.length) {        // smaller keyframes: restart the encoder one step down
+                    if (!dynamicTried && step + 1 < LADDER.length) {
+                        // First try WITHOUT a restart: drop the bitrate live and ask for a fresh keyframe. No new SPS,
+                        // so the goggles don't re-read the stream and re-scale (the crispness "flip"). Handles the
+                        // common case — one busy frame spiking over the cap — invisibly.
+                        dynamicTried = true;
+                        encoder.setBitrate(LADDER[step + 1][0]);
+                        encoder.requestKeyframe();
+                    } else if (step + 1 < LADDER.length) {
+                        // The live drop didn't bring it under the cap: fall back to the proven restart, which also lowers
+                        // the QP floor (the only reliable way to shrink keyframes for the goggle's cap / freeze guard).
                         step++;
+                        dynamicTried = false;
                         encoder.stop();
                         guard = new FrameGuard();
                         startEncoder();
@@ -182,6 +193,7 @@ final class Bridge implements VideoEncoder.Sink {
                 if (v != FrameGuard.Verdict.SEND) continue;
                 if (AnnexB.isIdr(au)) {
                     keyframes++;
+                    dynamicTried = false;   // a keyframe fit under the cap: the live drop worked, arm the no-restart path again
                     largestKey = Math.max(largestKey, au.length);
                 } else {
                     largestP = Math.max(largestP, au.length);

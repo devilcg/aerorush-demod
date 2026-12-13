@@ -203,3 +203,5 @@ jobs:
 # build: final clean (names, defaults, auto-retry, no debug)
 
 # build: size default 90%
+
+# build: no-restart bitrate drop (reduce crispness flip)
