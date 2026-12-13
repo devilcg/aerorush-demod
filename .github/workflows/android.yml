@@ -189,3 +189,5 @@ jobs:
 # build: soft 1080p + dump
 
 # build: goggles size slider
+
+# build: goggles size+position, 540p default

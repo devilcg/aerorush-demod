@@ -94,7 +94,7 @@ interface Engine {
      *  Goggles 2), or null to stop. */
     fun setGogglesSurface(surface: Surface?, width: Int, height: Int) {}
     /** route 3 / goggles2: how the picture fills the goggles — aspect (4:3 or 16:9) and fit (0 Fit / 1 Stretch / 2 Crop). */
-    fun setGogglesView(aspect: Float, fit: Int, scale: Float) {}
+    fun setGogglesView(aspect: Float, fit: Int, scale: Float, offX: Float, offY: Float) {}
     /** AERORUSH: use our own analog decoder (true) instead of fpvDROID's (false), for on-hardware A/B. */
     fun setAerorushDecoder(on: Boolean) {}
 
@@ -175,7 +175,7 @@ object Native : Engine {
     external override fun status(): String
     external override fun setSurface(surface: Surface?)
     external override fun setGogglesSurface(surface: Surface?, width: Int, height: Int)
-    external override fun setGogglesView(aspect: Float, fit: Int, scale: Float)
+    external override fun setGogglesView(aspect: Float, fit: Int, scale: Float, offX: Float, offY: Float)
     external override fun setAerorushDecoder(on: Boolean)
     external override fun setUrbDepth(depth: Int)
     external override fun redraw()

@@ -678,8 +678,15 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // within it at this scale. Smaller = crisper (closer to the analog's own resolution) with a black border; larger
         // = fills more but softer. The goggles don't upscale a small frame, so this is how to enlarge/centre cleanly.
         p.addView(divider(context))
-        p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% of the goggles screen" },
-            Settings.SCALE_MIN, Settings.SCALE_MAX, s.gogglesViewScale, 1f) { s.gogglesViewScale = it; on.onGogglesSize() })
+        p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% of the goggles height" },
+            0.4f, 1.3f, s.gogglesViewScale, 0.5f) { s.gogglesViewScale = it; on.onGogglesSize() })
+        // Move the picture on the black canvas (horizontal / vertical), like adjusting a projector image.
+        p.addView(divider(context))
+        p.addView(sliderRow("Goggles horizontal", { "Move the picture left or right" }, -0.5f, 0.5f, s.gogglesOffX, 0f,
+            fromDetent = true) { s.gogglesOffX = it; on.onGogglesSize() })
+        p.addView(divider(context))
+        p.addView(sliderRow("Goggles vertical", { "Move the picture down or up" }, -0.5f, 0.5f, s.gogglesOffY, 0f,
+            fromDetent = true) { s.gogglesOffY = it; on.onGogglesSize() })
         // Goggles frame rate: 60 fps encodes at the decoder's field rate (lower latency, smoother); 30 is safer on bandwidth
         p.addView(divider(context))
         p.addView(SettingRow(context, "Goggles frame rate",
