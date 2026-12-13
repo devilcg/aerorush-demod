@@ -191,3 +191,5 @@ jobs:
 # build: goggles size slider
 
 # build: goggles size+position, 540p default
+
+# build: goggles stream toggle

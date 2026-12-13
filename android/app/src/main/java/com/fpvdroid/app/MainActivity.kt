@@ -223,7 +223,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private fun applyGogglesOut() {
         // Always encode the goggles' native 1920x1080 so our frame fills the goggle canvas; the picture is drawn
         // centred within it at gogglesViewScale (black around it). The goggles blit our frame 1:1, they don't upscale.
-        gogglesOut.setSize(1920, 1080, if (settings.gogglesHighFps) 60 else 30)
+        val (gw, gh) = if (settings.gogglesStream1080) 1920 to 1080 else 960 to 540
+        gogglesOut.setSize(gw, gh, if (settings.gogglesHighFps) 60 else 30)
         if (settings.gogglesOut) gogglesOut.start() else gogglesOut.stop()
         engine.setGogglesView(settings.aspect, settings.gogglesOutFit, settings.gogglesViewScale, settings.gogglesOffX, settings.gogglesOffY)
         engine.setAerorushDecoder(settings.aerorushDecoder)   // AERORUSH decoder A/B selection

@@ -677,6 +677,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // Goggles picture size: we always send the goggles' native 1080p (so it fills), and draw the picture centred
         // within it at this scale. Smaller = crisper (closer to the analog's own resolution) with a black border; larger
         // = fills more but softer. The goggles don't upscale a small frame, so this is how to enlarge/centre cleanly.
+        // Stream resolution: 1080p fills the goggle canvas (then use size/position to place the picture); 540p sends the
+        // analog's own resolution, which the goggles place 1:1 at top-left (crispest, but small and not centred).
+        p.addView(divider(context))
+        p.addView(SettingRow(context, "Goggles stream", "1080p fills the goggle (use size/position); 540p is top-left, 1:1 crisp",
+            Segmented(context, listOf("540p", "1080p"), if (s.gogglesStream1080) 1 else 0) { i ->
+                s.gogglesStream1080 = i == 1
+                on.onGogglesOut()
+            }.sized(dpi(200f))))
         p.addView(divider(context))
         p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% of the goggles height" },
             0.4f, 1.3f, s.gogglesViewScale, 0.5f) { s.gogglesViewScale = it; on.onGogglesSize() })
