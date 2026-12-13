@@ -63,7 +63,15 @@ final class Bridge implements VideoEncoder.Sink {
 
     /** {@code sources} makes a fresh picture source each time the encoder (re)starts. */
     /** {@code firstStep}: where on the ladder to begin (a camera picture needs a lower step than the test picture). */
-    Bridge(GogglesLink link, int width, int height, int fps, int firstStep, java.util.function.Supplier<VideoEncoder.Source> sources, Listener ui) {
+    // DEBUG: dump the exact H.264 Annex B stream we send to the goggles, to decode it off-device (no lens/goggles) and
+    // tell a real stream artifact from goggle optics (lens chromatic aberration). null = off. Capped so it can't fill storage.
+    private final String dumpPath;
+    private java.io.OutputStream dump;
+    private long dumpBytes;
+    private static final long DUMP_CAP_BYTES = 48L * 1024 * 1024;
+
+    Bridge(GogglesLink link, int width, int height, int fps, int firstStep, java.util.function.Supplier<VideoEncoder.Source> sources, Listener ui, String dumpPath) {
+        this.dumpPath = dumpPath;
         this.step = Math.max(0, Math.min(firstStep, LADDER.length - 1));
         this.link = link;
         this.sources = sources;
@@ -186,6 +194,17 @@ final class Bridge implements VideoEncoder.Sink {
                 } else {
                     largestP = Math.max(largestP, au.length);
                 }
+                if (dumpPath != null && dumpBytes < DUMP_CAP_BYTES) {
+                    try {
+                        if (dump == null) {
+                            dump = new java.io.BufferedOutputStream(new java.io.FileOutputStream(dumpPath + "/goggles-dump.h264"));
+                            ui.status("DEBUG: writing goggles H.264 to " + dumpPath + "/goggles-dump.h264 (cap " + (DUMP_CAP_BYTES / 1024 / 1024) + " MB).");
+                        }
+                        dump.write(au);
+                        dumpBytes += au.length;
+                        if (dumpBytes >= DUMP_CAP_BYTES) { dump.flush(); dump.close(); dump = null; ui.status("DEBUG: goggles H.264 dump reached the cap; file closed and ready to pull."); }
+                    } catch (Exception de) { ui.status("DEBUG: dump write failed: " + de.getMessage()); dumpBytes = DUMP_CAP_BYTES; }
+                }
                 double t0 = now();
                 byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
                 link.write(wire);
@@ -222,6 +241,7 @@ final class Bridge implements VideoEncoder.Sink {
         } finally {
             running = false;
             if (encoder != null) encoder.stop();
+            if (dump != null) { try { dump.flush(); dump.close(); } catch (Exception ignore) {} dump = null; }
             link.close();
             ui.stopped(why);
         }

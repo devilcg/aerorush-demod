@@ -104,7 +104,7 @@ class GogglesOutput(private val ctx: Context, private val appLog: (String) -> Un
             return
         }
         try {
-            val s = GogglesSink(usb, d, w, h, fps, ::say) { why -> ui.post { say("Goggles output stopped: $why"); sink = null } }
+            val s = GogglesSink(usb, d, w, h, fps, ctx.getExternalFilesDir(null)?.absolutePath, ::say) { why -> ui.post { say("Goggles output stopped: $why"); sink = null } }
             s.start()
             sink = s
             say("Goggles output started.")

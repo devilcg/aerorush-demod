@@ -14,6 +14,7 @@ class GogglesSink(
     private val width: Int,
     private val height: Int,
     private val fps: Int,
+    private val dumpPath: String?,   // DEBUG: dir to write goggles-dump.h264 (the exact H.264 sent to the goggles); null = off
     private val log: (String) -> Unit,
     private val onStopped: (String) -> Unit,
 ) {
@@ -37,6 +38,7 @@ class GogglesSink(
             override fun metrics(m: Bridge.Metrics) {}   // PoC: ignored; add an on-screen readout later
             override fun stopped(why: String) = onStopped(why)
         },
+        dumpPath,
     )
 
     fun start() = bridge.start()
