@@ -680,7 +680,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // Stream resolution: 1080p fills the goggle canvas (then use size/position to place the picture); 540p sends the
         // analog's own resolution, which the goggles place 1:1 at top-left (crispest, but small and not centred).
         p.addView(divider(context))
-        p.addView(SettingRow(context, "Goggles stream", "720p is the goggle's sweet spot (crisp, no blocks); 1080p fills more but the goggle softens it",
+        p.addView(SettingRow(context, "Goggles stream", "720p is the goggle's sweet spot (crisp, no blocks). 540p and 1080p are experimental.",
             Segmented(context, Settings.GOGGLES_STREAM.map { it.first }, s.gogglesStreamIdx) { i ->
                 s.gogglesStreamIdx = i
                 on.onGogglesOut()
@@ -714,7 +714,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         // AERORUSH: pick the analog decoder (fpvDROID's mature one, or ours — for on-hardware A/B)
         p.addView(divider(context))
         p.addView(SettingRow(context, "Decoder", "Which analog decoder turns the signal into a picture",
-            Segmented(context, listOf("fpvDROID", "AERORUSH"), if (s.aerorushDecoder) 1 else 0) { i ->
+            Segmented(context, listOf("Aero", "Aero2"), if (s.aerorushDecoder) 1 else 0) { i ->
                 s.aerorushDecoder = i == 1
                 on.onDecoder()
             }.sized(dpi(200f))))

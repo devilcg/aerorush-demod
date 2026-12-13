@@ -104,7 +104,15 @@ class GogglesOutput(private val ctx: Context, private val appLog: (String) -> Un
             return
         }
         try {
-            val s = GogglesSink(usb, d, w, h, fps, ctx.getExternalFilesDir(null)?.absolutePath, ::say) { why -> ui.post { say("Goggles output stopped: $why"); sink = null } }
+            val s = GogglesSink(usb, d, w, h, fps, ::say) { why ->
+                ui.post {
+                    say("Goggles output stopped: $why")
+                    sink = null
+                    // Auto-retry: the goggles handshake fails until the pilot opens More > DJI Virtual Flight. Keep
+                    // re-trying every 2 s while the goggles are still on USB, so it connects by itself (no manual toggle).
+                    if (started && GogglesSink.djiDevices(usb).isNotEmpty()) ui.postDelayed({ tryStart() }, 2000)
+                }
+            }
             s.start()
             sink = s
             say("Goggles output started.")

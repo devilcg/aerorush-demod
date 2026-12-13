@@ -199,3 +199,5 @@ jobs:
 # build: 540/720/1080 toggle
 
 # build: 720p 94% default + hint
+
+# build: final clean (names, defaults, auto-retry, no debug)
