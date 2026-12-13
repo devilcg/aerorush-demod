@@ -9,6 +9,26 @@
 entirely in software** — FM discriminator → NTSC sync and lines → colour. No analog receiver, no capture
 card.
 
+## 📲 Get the app & fly
+
+**Download the latest Android app:** **[Releases → aerorush-fpv.apk](https://github.com/devilcg/aerorush-demod/releases/latest)**
+
+**How to connect:**
+
+```
+phone ──OTG──> powered USB hub ──> Wi-Fi SDR dongle (RTL8812BU)
+                               └──> DJI Goggles 2 / Integra
+```
+
+1. Use a **powered** USB hub — the dongle and goggles together draw more than the phone can supply.
+2. Plug the **RTL8812BU Wi-Fi SDR dongle** and the **goggles** into the hub.
+3. Connect the goggles with a **USB-A cable** — ⚠️ **C-to-C does not work**.
+4. Power the goggles on and open **More › DJI Virtual Flight**. The picture appears on its own
+   (if not, toggle **DJI Goggles 2 output** off/on in the app's **View** tab).
+
+Tip: **720p** is the goggle's sweet spot (crisp); goggles **size 90%** and the position sliders place
+the picture. Full in-app guide below.
+
 ## Demo — on hardware (2026-12-12)
 
 <video src="https://github.com/devilcg/aerorush-demod/raw/main/docs/media/demo-aerorush-colour-v0.1.0.mp4" controls muted playsinline width="420"></video>
