@@ -451,11 +451,13 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     override fun onGogglesOut() = applyGogglesOut()
 
     override fun onRecord(): Boolean {
+        if (!::gogglesOut.isInitialized) return false
         gogglesOut.toggleRecording()
         return gogglesOut.isRecording()
     }
 
-    override fun onIsRecording(): Boolean = gogglesOut.isRecording()
+    // The menu is built (reading this for the button's label) before gogglesOut is set up, so guard the lateinit.
+    override fun onIsRecording(): Boolean = ::gogglesOut.isInitialized && gogglesOut.isRecording()
 
     /** AERORUSH: the analog decoder selection changed. */
     override fun onDecoder() = engine.setAerorushDecoder(settings.aerorushDecoder)
