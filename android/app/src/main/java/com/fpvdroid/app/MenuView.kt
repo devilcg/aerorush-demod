@@ -27,7 +27,7 @@ enum class Tone { IDLE, BUSY, LIVE, WARN, ERROR }
 
 /** The menu's tabs, in the rail's order. */
 enum class Tab(val title: String) {
-    CHANNEL("Channel"), SPECTRUM("Spectrum"), VIEW("View"), GOGGLES("Goggles"), PICTURE("Picture"), SIGNAL("Signal")
+    CHANNEL("Channel"), SPECTRUM("Spectrum"), VIEW("View"), GOGGLES("DJI"), PICTURE("Picture"), SIGNAL("Signal")
 }
 
 /** A signal a scan found: analog, or HDZero ([hdz], on its channel). */
