@@ -29,7 +29,7 @@ class GogglesSink(
 
     private val link = GogglesLink(usb, device)
     private val bridge = Bridge(
-        link, width, height, fps, 0,
+        link, width, height, fps, 1,   // start one ladder step down (QP34, not QP30) for headroom under the frame cap
         Supplier<VideoEncoder.Source> { NativeSurfaceSource(width, height) },
         object : Bridge.Listener {
             override fun status(line: String) = log(line)

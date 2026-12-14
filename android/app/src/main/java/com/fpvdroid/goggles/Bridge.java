@@ -181,17 +181,22 @@ final class Bridge implements VideoEncoder.Sink {
                     ui.status("A " + (AnnexB.isIdr(au) ? "keyframe" : "P-frame") + " of " + au.length
                             + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
                             + "-byte limit: not sent, sending goes on from the next keyframe.");
-                    if (!dynamicTried && step + 1 < LADDER.length) {
+                    // A frame far over the cap (a big keyframe on a busy scene) won't be caught by a one-step live
+                    // bitrate drop, so skip straight to a restart and drop two steps at once — one glitch instead of a
+                    // string of dropped frames while the ladder inches down.
+                    boolean bigOver = au.length > FrameGuard.MAX_FRAME_BYTES * 3 / 2;
+                    if (!bigOver && !dynamicTried && step + 1 < LADDER.length) {
                         // First try WITHOUT a restart: drop the bitrate live and ask for a fresh keyframe. No new SPS,
                         // so the goggles don't re-read the stream and re-scale (the crispness "flip"). Handles the
-                        // common case — one busy frame spiking over the cap — invisibly.
+                        // common case — one busy frame spiking just over the cap — invisibly.
                         dynamicTried = true;
                         encoder.setBitrate(LADDER[step + 1][0]);
                         encoder.requestKeyframe();
                     } else if (step + 1 < LADDER.length) {
-                        // The live drop didn't bring it under the cap: fall back to the proven restart, which also lowers
-                        // the QP floor (the only reliable way to shrink keyframes for the goggle's cap / freeze guard).
-                        step++;
+                        // The live drop won't catch it (or already failed): fall back to the proven restart, which also
+                        // lowers the QP floor (the only reliable way to shrink keyframes for the goggle's cap / freeze
+                        // guard). A big overshoot drops two steps at once so one restart is enough.
+                        step = Math.min(step + (bigOver ? 2 : 1), LADDER.length - 1);
                         dynamicTried = false;
                         encoder.stop();
                         guard = new FrameGuard();
