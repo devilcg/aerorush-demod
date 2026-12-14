@@ -13,6 +13,13 @@ card.
 
 **Download the latest Android app:** **[Releases → aerorush-fpv.apk](https://github.com/devilcg/aerorush-demod/releases/latest)**
 
+> ### ⚠️ Known issue — fix coming in the next release
+> A blocky, "digital"-looking **break-up of the picture during motion** has been found on some setups.
+> Until the next release fixes it, **lower the goggle size to ~90%** in the app (**View** tab → *Goggles size*).
+> The black border keeps each frame under the goggles' per-frame limit, so it breaks up much less.
+> A cleaner VTX/camera power feed (a filtered BEC, not a noisy ESC BEC) also helps at the source.
+
+
 **How to connect:**
 
 ```
