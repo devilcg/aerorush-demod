@@ -27,7 +27,7 @@ enum class Tone { IDLE, BUSY, LIVE, WARN, ERROR }
 
 /** The menu's tabs, in the rail's order. */
 enum class Tab(val title: String) {
-    CHANNEL("Channel"), SPECTRUM("Spectrum"), VIEW("View"), PICTURE("Picture"), SIGNAL("Signal")
+    CHANNEL("Channel"), SPECTRUM("Spectrum"), VIEW("View"), GOGGLES("Goggles"), PICTURE("Picture"), SIGNAL("Signal")
 }
 
 /** A signal a scan found: analog, or HDZero ([hdz], on its channel). */
@@ -226,6 +226,7 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             Tab.CHANNEL -> buildChannelPage()
             Tab.SPECTRUM -> page().also { spectrumPage = SpectrumPage(it, s, on, ::syncChannel) }
             Tab.VIEW -> buildViewPage()
+            Tab.GOGGLES -> buildGogglesPage()
             Tab.PICTURE -> buildPicturePage()
             Tab.SIGNAL -> buildSignalPage()
         })
@@ -593,6 +594,20 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
     }
 
     // ------------------------------------------------------------------------------------------ view
+    /** A slider for the picture's place, size or brightness: the picture is shown full while it is dragged (peek). */
+    private fun sliderRow(title: String, words: () -> String, min: Float, max: Float, value: Float, detent: Float,
+                          fromDetent: Boolean = false, set: (Float) -> Unit): SettingRow {
+        lateinit var row: SettingRow
+        row = SettingRow(context, title, words(),
+            Slider(context, min, max, value, detent, fromDetent) { v, done ->
+                set(v)
+                row.detailView.text = words()
+                peek(if (done) null else row)
+                on.onView()
+            }.sized(dpi(216f)))
+        return row
+    }
+
     private fun buildViewPage(): View {
         val p = page()
         p.addView(SettingRow(context, "Aspect ratio", "An analog camera's. HDZero follows what the VTX says",
@@ -610,19 +625,6 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 on.onView()
             }.sized(dpi(216f)))
         p.addView(fitRow)
-        /** A slider for the picture's place, size or brightness: the picture is shown full while it is dragged (peek). */
-        fun sliderRow(title: String, words: () -> String, min: Float, max: Float, value: Float, detent: Float,
-                      fromDetent: Boolean = false, set: (Float) -> Unit): SettingRow {
-            lateinit var row: SettingRow
-            row = SettingRow(context, title, words(),
-                Slider(context, min, max, value, detent, fromDetent) { v, done ->
-                    set(v)
-                    row.detailView.text = words()
-                    peek(if (done) null else row)
-                    on.onView()
-                }.sized(dpi(216f)))
-            return row
-        }
         sizeDivider = divider(context)
         p.addView(sizeDivider)
         sizeRow = sliderRow("Size", { "${percent(s.scale)}% of the screen" }, Settings.SCALE_MIN, Settings.SCALE_MAX,
@@ -664,8 +666,13 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         eyeRow(sliderRow("Vertical offset", { "Moves both pictures down or up" }, -1f, 1f, s.eyeOffsetY, 0f,
             fromDetent = true) { s.eyeOffsetY = it })
         showEyeRows()
-        // route 3 / goggles2: the DJI Goggles 2 USB output (separate from the phone-in-goggles stereo view above)
-        p.addView(divider(context))
+        return p
+    }
+
+    // ---- AERORUSH: our DJI Goggles 2 output + decoder settings, in their own tab (kept out of the upstream
+    // View tab so they don't tangle with it on an upstream sync). route 3 / goggles2. ----
+    private fun buildGogglesPage(): View {
+        val p = page()
         p.addView(SettingRow(context, "DJI Goggles 2 output",
             "Send the picture to a DJI Goggles 2 / Integra plugged into USB (Virtual Flight)",
             Toggle(context, s.gogglesOut) { v ->

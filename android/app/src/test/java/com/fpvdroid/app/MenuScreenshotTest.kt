@@ -157,6 +157,9 @@ class MenuScreenshotTest {
     fun view() = shoot("view", Tab.VIEW, live, 2400, 1080, tuned)
 
     @Test @Config(qualifiers = PHONE)
+    fun goggles() = shoot("goggles", Tab.GOGGLES, live, 2400, 1080, { tuned(); gogglesOut = true })
+
+    @Test @Config(qualifiers = PHONE)
     fun viewPeek() = shoot("view_peek", Tab.VIEW, live, 2400, 1080, { tuned(); scale = 0.8f }) { it.peekSizeRow(true) }
 
     /** The menu closed, the phone falling behind: its status line stays, over the picture. */
