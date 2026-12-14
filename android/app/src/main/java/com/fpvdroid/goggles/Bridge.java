@@ -58,6 +58,8 @@ final class Bridge implements VideoEncoder.Sink {
     private volatile Exception encoderError;
     private volatile boolean behind;        // frames were lost to a full queue: wait for a keyframe
     private long behindCount;
+    private volatile String recordPath;     // non-null: record the goggle stream to this MP4 (set from the UI thread)
+    private Mp4Recorder recorder;           // loop thread only
     private Thread loop, reader;
     private volatile VideoEncoder encoder;
     private final java.util.function.Supplier<VideoEncoder.Source> sources;
@@ -98,6 +100,13 @@ final class Bridge implements VideoEncoder.Sink {
         running = false;
         if (loop != null) loop.interrupt();
     }
+
+    /** Record the H.264 stream sent to the goggles to {@code path} (an .mp4). Takes effect on the next keyframe. */
+    void startRecording(String path) { recordPath = path; }
+
+    void stopRecording() { recordPath = null; }
+
+    boolean isRecording() { return recordPath != null; }
 
     private static double now() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
 
@@ -202,6 +211,25 @@ final class Bridge implements VideoEncoder.Sink {
                 byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
                 link.write(wire);
                 sendMsMax = Math.max(sendMsMax, (now() - t0) * 1000);
+                // Recording: write exactly what the goggles receive (WYSIWYG). Muxes the already-encoded stream (no
+                // second encoder), starting on the first keyframe after Record is pressed.
+                String rp = recordPath;
+                if (rp != null) {
+                    if (recorder == null && config != null && AnnexB.isIdr(au)) {
+                        try {
+                            recorder = new Mp4Recorder(rp, width, height, config, encoder != null ? encoder.fps() : fps);
+                            ui.status("Recording to " + rp);
+                        } catch (Exception e) {
+                            recordPath = null;
+                            ui.status("Recording failed: " + e.getMessage());
+                        }
+                    }
+                    if (recorder != null) recorder.write(au, AnnexB.isIdr(au), drawnUs == null ? -1 : drawnUs);
+                } else if (recorder != null) {
+                    recorder.close();
+                    recorder = null;
+                    ui.status("Recording saved.");
+                }
                 if (drawnUs != null) {
                     double ms = (System.nanoTime() / 1000 - drawnUs) / 1000.0;
                     if (ms > 0 && ms < 1000) { pipeSum += ms; pipeN++; }
@@ -233,6 +261,7 @@ final class Bridge implements VideoEncoder.Sink {
             why = e.getClass().getSimpleName() + ": " + e.getMessage();
         } finally {
             running = false;
+            if (recorder != null) { recorder.close(); recorder = null; }
             if (encoder != null) encoder.stop();
             link.close();
             ui.stopped(why);

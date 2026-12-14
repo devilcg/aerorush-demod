@@ -42,4 +42,10 @@ class GogglesSink(
     fun start() = bridge.start()
 
     fun stop() = bridge.stop()
+
+    fun startRecording(path: String) = bridge.startRecording(path)
+
+    fun stopRecording() = bridge.stopRecording()
+
+    fun isRecording() = bridge.isRecording()
 }

@@ -89,6 +89,12 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         fun onView()
         /** route 3 / goggles2: the DJI Goggles 2 output toggle or its fit changed. */
         fun onGogglesOut() {}
+
+        /** route 3 / goggles2: toggle recording the goggle stream to the phone. Returns true if now recording. */
+        fun onRecord(): Boolean = false
+
+        /** Whether the goggle stream is being recorded (for the Record button's initial label). */
+        fun onIsRecording(): Boolean = false
         /** AERORUSH: the analog decoder selection changed. */
         fun onDecoder() {}
         fun onUrbDepth() {}
@@ -666,6 +672,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 s.gogglesOut = v
                 on.onGogglesOut()
             }))
+        p.addView(divider(context))
+        val recordButton = PillButton(context, if (on.onIsRecording()) "■ Stop recording" else "● Record", primary = true)
+        recordButton.layoutParams = LinearLayout.LayoutParams(-2, dpi(44f))
+        recordButton.setOnClickListener {
+            recordButton.text = if (on.onRecord()) "■ Stop recording" else "● Record"
+        }
+        p.addView(SettingRow(context, "Record to phone",
+            "Save the goggle video as an MP4 on the phone (while the goggles are connected)", recordButton))
         p.addView(divider(context))
         val gFitIdx = when (s.gogglesOutFit) { Settings.CROP -> 1; Settings.STRETCH -> 2; else -> 0 }
         val gFitCode = intArrayOf(Settings.FIT, Settings.CROP, Settings.STRETCH)

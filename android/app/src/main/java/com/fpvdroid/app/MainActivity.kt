@@ -450,6 +450,13 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     /** route 3 / goggles2: the DJI Goggles output toggle or its fit changed. */
     override fun onGogglesOut() = applyGogglesOut()
 
+    override fun onRecord(): Boolean {
+        gogglesOut.toggleRecording()
+        return gogglesOut.isRecording()
+    }
+
+    override fun onIsRecording(): Boolean = gogglesOut.isRecording()
+
     /** AERORUSH: the analog decoder selection changed. */
     override fun onDecoder() = engine.setAerorushDecoder(settings.aerorushDecoder)
     override fun onUrbDepth() { engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx)); retune() }  // new depth on the next stream
