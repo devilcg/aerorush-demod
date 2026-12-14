@@ -86,6 +86,22 @@ class GogglesOutput(private val ctx: Context, private val appLog: (String) -> Un
         tryStart()
     }
 
+    /** Start/stop recording the goggle stream to an MP4 in the app's files folder. Returns the file path when it
+     *  starts, or null when it stops (or there's no active goggle session to tap). */
+    fun toggleRecording(): String? {
+        val s = sink ?: run { say("Connect the goggles first — recording taps the stream sent to them."); return null }
+        if (s.isRecording()) { s.stopRecording(); say("Recording stopped."); return null }
+        val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
+        val name = "aerorush-" +
+            java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+        val path = java.io.File(dir, name).absolutePath
+        s.startRecording(path)
+        say("Recording started: $path")
+        return path
+    }
+
+    fun isRecording(): Boolean = sink?.isRecording() ?: false
+
     private fun tryStart() {
         if (!started || sink != null) return
         val all = GogglesSink.djiDevices(usb)

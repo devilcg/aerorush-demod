@@ -89,6 +89,12 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         fun onView()
         /** route 3 / goggles2: the DJI Goggles 2 output toggle or its fit changed. */
         fun onGogglesOut() {}
+
+        /** route 3 / goggles2: toggle recording the goggle stream to the phone. Returns true if now recording. */
+        fun onRecord(): Boolean = false
+
+        /** Whether the goggle stream is being recorded (for the Record button's initial label). */
+        fun onIsRecording(): Boolean = false
         /** AERORUSH: the analog decoder selection changed. */
         fun onDecoder() {}
         fun onUrbDepth() {}
@@ -667,6 +673,14 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 on.onGogglesOut()
             }))
         p.addView(divider(context))
+        val recordButton = PillButton(context, if (on.onIsRecording()) "■ Stop recording" else "● Record", primary = true)
+        recordButton.layoutParams = LinearLayout.LayoutParams(-2, dpi(44f))
+        recordButton.setOnClickListener {
+            recordButton.text = if (on.onRecord()) "■ Stop recording" else "● Record"
+        }
+        p.addView(SettingRow(context, "Record to phone",
+            "Save the goggle video as an MP4 on the phone (while the goggles are connected)", recordButton))
+        p.addView(divider(context))
         val gFitIdx = when (s.gogglesOutFit) { Settings.CROP -> 1; Settings.STRETCH -> 2; else -> 0 }
         val gFitCode = intArrayOf(Settings.FIT, Settings.CROP, Settings.STRETCH)
         p.addView(SettingRow(context, "Goggles fit", "How the picture fills the goggles: bars, fill, or stretch",
@@ -686,8 +700,8 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
                 on.onGogglesOut()
             }.sized(dpi(220f))))
         p.addView(divider(context))
-        p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% \u2014 80-94% is the sweet spot (crisp; above that it softens)" },
-            0.4f, 1.3f, s.gogglesViewScale, 0.90f) { s.gogglesViewScale = it; on.onGogglesSize() })
+        p.addView(sliderRow("Goggles size", { "${percent(s.gogglesViewScale)}% \u2014 90-100% is the sweet spot (crisp; above 100% it crops)" },
+            0.4f, 1.3f, s.gogglesViewScale, 1.00f) { s.gogglesViewScale = it; on.onGogglesSize() })
         // Move the picture on the black canvas (horizontal / vertical), like adjusting a projector image.
         p.addView(divider(context))
         p.addView(sliderRow("Goggles horizontal", { "Move the picture left or right" }, -0.5f, 0.5f, s.gogglesOffX, 0f,

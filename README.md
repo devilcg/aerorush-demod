@@ -33,8 +33,16 @@ phone ──OTG──> powered USB hub ──> Wi-Fi SDR dongle (RTL8812BU)
 4. Power the goggles on and open **More › DJI Virtual Flight**. The picture appears on its own
    (if not, toggle **DJI Goggles 2 output** off/on in the app's **View** tab).
 
-Tip: **720p** is the goggle's sweet spot (crisp); goggles **size 90%** and the position sliders place
-the picture. Full in-app guide below.
+**What we used (shopping list):**
+
+- **Wi-Fi SDR dongle (the "receiver"):** NEXI 802.11ac dual-band — **RTL8812BU** chipset. Any AC1300-class
+  RTL8812BU USB 3.0 adapter works; it is *not* an HDZero receiver, just a cheap Wi-Fi dongle.
+- **Powered USB hub:** UGREEN Uno 6-port USB 3.2 — must have its **own power input** (USB-C 3.2 in,
+  USB-A 3.2 ports). It powers the dongle so the phone doesn't drain.
+- **Android phone** (runs the app) + **DJI Goggles 2 / Integra**.
+
+Tip: **720p** is the goggle's sweet spot (crisp); goggles **size 90–100%** (100% default) and the position
+sliders place the picture. Full in-app guide below.
 
 ## Demo — on hardware (2026-12-12)
 

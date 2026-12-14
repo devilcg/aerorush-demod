@@ -54,6 +54,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     private lateinit var root: FrameLayout
     private lateinit var video: SurfaceView
     private lateinit var menu: MenuView
+    private lateinit var recordFab: RecordButton    // camera-style record button over the picture (menu closed)
     private lateinit var hint: MenuHint
     /**
      * The menu opened itself, because there was no picture to show and a reason to give (the adapter gone, a
@@ -450,6 +451,15 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
     /** route 3 / goggles2: the DJI Goggles output toggle or its fit changed. */
     override fun onGogglesOut() = applyGogglesOut()
 
+    override fun onRecord(): Boolean {
+        if (!::gogglesOut.isInitialized) return false
+        gogglesOut.toggleRecording()
+        return gogglesOut.isRecording()
+    }
+
+    // The menu is built (reading this for the button's label) before gogglesOut is set up, so guard the lateinit.
+    override fun onIsRecording(): Boolean = ::gogglesOut.isInitialized && gogglesOut.isRecording()
+
     /** AERORUSH: the analog decoder selection changed. */
     override fun onDecoder() = engine.setAerorushDecoder(settings.aerorushDecoder)
     override fun onUrbDepth() { engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx)); retune() }  // new depth on the next stream
@@ -561,6 +571,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         applyView()   // the picture's shape, as the status just said it, on the system picked
         // closed, the menu still shows its status line over the picture
         menu.render(if (running && menu.showsSpectrum) st.copy(spectrum = spectrum()) else st)
+        if (::recordFab.isInitialized && !menu.isOpen) recordFab.setRecording(onIsRecording())
     }
 
     /** What the radio has seen of the span the Spectrum tab shows. */
@@ -850,6 +861,16 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         menu = MenuView(this, settings, this)
         root.addView(menu, FrameLayout.LayoutParams(-1, -1))
 
+        // camera-style record button, over the picture in the top-right, shown only with the menu closed (while flying)
+        recordFab = RecordButton(this).apply {
+            visibility = View.GONE
+            setOnClickListener { setRecording(onRecord()) }
+        }
+        val fab = dp(60f).roundToInt()
+        root.addView(recordFab, FrameLayout.LayoutParams(fab, fab, Gravity.BOTTOM or Gravity.END).apply {
+            bottomMargin = dp(22f).roundToInt(); marginEnd = dp(22f).roundToInt()
+        })
+
         // a tap on the picture: the MENU button, for three seconds
         var downX = 0f
         var downY = 0f
@@ -883,6 +904,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         hint.alpha = 0f
         hint.visibility = View.GONE
         menu.open()
+        if (::recordFab.isInitialized) recordFab.visibility = View.GONE
         showPicture()
         refresh()
     }
@@ -894,6 +916,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         menuAuto = false
         sweepOn = false
         syncSweep()   // a sweep under way gives way to the picture
+        if (::recordFab.isInitialized) { recordFab.setRecording(onIsRecording()); recordFab.visibility = View.VISIBLE }
         showPicture()
     }
 

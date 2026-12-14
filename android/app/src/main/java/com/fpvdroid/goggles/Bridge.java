@@ -58,6 +58,8 @@ final class Bridge implements VideoEncoder.Sink {
     private volatile Exception encoderError;
     private volatile boolean behind;        // frames were lost to a full queue: wait for a keyframe
     private long behindCount;
+    private volatile String recordPath;     // non-null: record the goggle stream to this MP4 (set from the UI thread)
+    private Mp4Recorder recorder;           // loop thread only
     private Thread loop, reader;
     private volatile VideoEncoder encoder;
     private final java.util.function.Supplier<VideoEncoder.Source> sources;
@@ -98,6 +100,13 @@ final class Bridge implements VideoEncoder.Sink {
         running = false;
         if (loop != null) loop.interrupt();
     }
+
+    /** Record the H.264 stream sent to the goggles to {@code path} (an .mp4). Takes effect on the next keyframe. */
+    void startRecording(String path) { recordPath = path; }
+
+    void stopRecording() { recordPath = null; }
+
+    boolean isRecording() { return recordPath != null; }
 
     private static double now() { return SystemClock.elapsedRealtimeNanos() / 1e9; }
 
@@ -172,17 +181,22 @@ final class Bridge implements VideoEncoder.Sink {
                     ui.status("A " + (AnnexB.isIdr(au) ? "keyframe" : "P-frame") + " of " + au.length
                             + " bytes was over the " + FrameGuard.MAX_FRAME_BYTES
                             + "-byte limit: not sent, sending goes on from the next keyframe.");
-                    if (!dynamicTried && step + 1 < LADDER.length) {
+                    // A frame far over the cap (a big keyframe on a busy scene) won't be caught by a one-step live
+                    // bitrate drop, so skip straight to a restart and drop two steps at once — one glitch instead of a
+                    // string of dropped frames while the ladder inches down.
+                    boolean bigOver = au.length > FrameGuard.MAX_FRAME_BYTES * 3 / 2;
+                    if (!bigOver && !dynamicTried && step + 1 < LADDER.length) {
                         // First try WITHOUT a restart: drop the bitrate live and ask for a fresh keyframe. No new SPS,
                         // so the goggles don't re-read the stream and re-scale (the crispness "flip"). Handles the
-                        // common case — one busy frame spiking over the cap — invisibly.
+                        // common case — one busy frame spiking just over the cap — invisibly.
                         dynamicTried = true;
                         encoder.setBitrate(LADDER[step + 1][0]);
                         encoder.requestKeyframe();
                     } else if (step + 1 < LADDER.length) {
-                        // The live drop didn't bring it under the cap: fall back to the proven restart, which also lowers
-                        // the QP floor (the only reliable way to shrink keyframes for the goggle's cap / freeze guard).
-                        step++;
+                        // The live drop won't catch it (or already failed): fall back to the proven restart, which also
+                        // lowers the QP floor (the only reliable way to shrink keyframes for the goggle's cap / freeze
+                        // guard). A big overshoot drops two steps at once so one restart is enough.
+                        step = Math.min(step + (bigOver ? 2 : 1), LADDER.length - 1);
                         dynamicTried = false;
                         encoder.stop();
                         guard = new FrameGuard();
@@ -202,6 +216,25 @@ final class Bridge implements VideoEncoder.Sink {
                 byte[] wire = packetizer.packetize(au, session::reserveSequence, System.currentTimeMillis());
                 link.write(wire);
                 sendMsMax = Math.max(sendMsMax, (now() - t0) * 1000);
+                // Recording: write exactly what the goggles receive (WYSIWYG). Muxes the already-encoded stream (no
+                // second encoder), starting on the first keyframe after Record is pressed.
+                String rp = recordPath;
+                if (rp != null) {
+                    if (recorder == null && config != null && AnnexB.isIdr(au)) {
+                        try {
+                            recorder = new Mp4Recorder(rp, width, height, config, encoder != null ? encoder.fps() : fps);
+                            ui.status("Recording to " + rp);
+                        } catch (Exception e) {
+                            recordPath = null;
+                            ui.status("Recording failed: " + e.getMessage());
+                        }
+                    }
+                    if (recorder != null) recorder.write(au, AnnexB.isIdr(au), drawnUs == null ? -1 : drawnUs);
+                } else if (recorder != null) {
+                    recorder.close();
+                    recorder = null;
+                    ui.status("Recording saved.");
+                }
                 if (drawnUs != null) {
                     double ms = (System.nanoTime() / 1000 - drawnUs) / 1000.0;
                     if (ms > 0 && ms < 1000) { pipeSum += ms; pipeN++; }
@@ -233,6 +266,7 @@ final class Bridge implements VideoEncoder.Sink {
             why = e.getClass().getSimpleName() + ": " + e.getMessage();
         } finally {
             running = false;
+            if (recorder != null) { recorder.close(); recorder = null; }
             if (encoder != null) encoder.stop();
             link.close();
             ui.stopped(why);
