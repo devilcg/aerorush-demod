@@ -1,3 +1,4 @@
+// TEST(peaking): goggles output has horizontal peaking via fpvdroid submodule (ab54b7c). A/B vs bridge.
 // SPDX-License-Identifier: GPL-2.0-or-later
 // route 3 / goggles2: one DJI Goggles 2 / Integra session. Opens the USB Virtual Flight link, then runs the ported
 // AERORUSH Bridge, which handshakes the goggles, encodes the native SDR picture (via NativeSurfaceSource) and sends
