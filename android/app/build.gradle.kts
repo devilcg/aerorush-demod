@@ -16,8 +16,8 @@ android {
         applicationId = "ai.aerorush.fpv"
         minSdk = 29
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.1.8-peak2"
+        versionCode = 15
+        versionName = "0.1.8-woven"
         // phones are arm64; -Pabi=x86_64 builds for an emulator on a PC
         ndk { abiFilters += ((findProperty("abi") as String?) ?: "arm64-v8a") }
         externalNativeBuild {
