@@ -283,6 +283,25 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         if (::video.isInitialized) matchDisplay()
     }
 
+    /** Field (motion-smooth) vs woven (full vertical resolution) decode. Read by the decoder when it is (re)made, so
+     *  this is set before each watch() and a change needs a retune to take effect. */
+    private fun applyWoven() = engine.setDebugEnv("KP_FIELDS", if (settings.woven) "0" else "1")
+
+    /** Open the phone's gallery at the saved recordings (DCIM/AERORUSH). Falls back to a plain video view. */
+    private fun openRecordingsGallery() {
+        val tries = listOf(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, "video/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+            Intent(Intent.ACTION_VIEW).setType("video/*"),
+        )
+        for (i in tries) {
+            try { startActivity(i); return } catch (e: Exception) { }
+        }
+        android.widget.Toast.makeText(this, "No gallery app found. Recordings are in DCIM/AERORUSH.", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /**
      * True when something changed that a watch only takes when it starts: the native side knows which of its
      * settings those are, and whether this is a change (Engine).
@@ -369,6 +388,7 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
         if (hz <= 0) return
         noVideoFound = false
         scanOnReturn = false   // a channel has been chosen since: no scan is owed any more
+        applyWoven()           // the decoder reads fields-vs-woven when it is made, i.e. on this watch()
         engine.watch(hz, fresh, settings.hdzero)
         mode = Mode.WATCH
     }
@@ -462,6 +482,8 @@ class MainActivity : Activity(), MenuView.Listener, UsbLink.Events {
 
     /** AERORUSH: the analog decoder selection changed. */
     override fun onDecoder() = engine.setAerorushDecoder(settings.aerorushDecoder)
+    override fun onWoven() { applyWoven(); retune() }   // full-resolution/field decode: applies on the next tune
+    override fun onOpenGallery() = openRecordingsGallery()
     override fun onUrbDepth() { engine.setUrbDepth(Settings.urbDepth(settings.urbDepthIdx)); retune() }  // new depth on the next stream
     override fun onGogglesSize() = engine.setGogglesView(settings.aspect, settings.gogglesOutFit, settings.gogglesViewScale, settings.gogglesOffX, settings.gogglesOffY)  // live, next frame
 

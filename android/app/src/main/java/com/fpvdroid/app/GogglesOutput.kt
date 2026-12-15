@@ -24,6 +24,7 @@ class GogglesOutput(private val ctx: Context, private val appLog: (String) -> Un
     private var sink: GogglesSink? = null
     private var started = false
     private var askedFor: String? = null    // the device a permission request is out for (no second dialog)
+    private var lastRecPath: String? = null // the MP4 being recorded now, exported to the gallery when it stops
     private var w = GogglesSink.WIDTH        // the encoded resolution sent to the goggles (changeable from the menu)
     private var h = GogglesSink.HEIGHT
     private var fps = GogglesSink.FPS        // encode frame rate (30 default; 60 = field rate, lower latency)
@@ -90,14 +91,55 @@ class GogglesOutput(private val ctx: Context, private val appLog: (String) -> Un
      *  starts, or null when it stops (or there's no active goggle session to tap). */
     fun toggleRecording(): String? {
         val s = sink ?: run { say("Connect the goggles first — recording taps the stream sent to them."); return null }
-        if (s.isRecording()) { s.stopRecording(); say("Recording stopped."); return null }
+        if (s.isRecording()) {
+            s.stopRecording()
+            // The MP4 is written to the app's private folder first (the muxer needs a plain path), then moved into
+            // the gallery (DCIM/AERORUSH) so it shows up in Photos and the "View recordings" button finds it.
+            val done = lastRecPath
+            lastRecPath = null
+            if (done != null) exportToGallery(done) else say("Recording stopped.")
+            return null
+        }
         val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
         val name = "aerorush-" +
             java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
         val path = java.io.File(dir, name).absolutePath
+        lastRecPath = path
         s.startRecording(path)
-        say("Recording started: $path")
+        say("Recording started.")
         return path
+    }
+
+    /** Move a finished MP4 from the app's private folder into the gallery (DCIM/AERORUSH) via MediaStore (API 29+),
+     *  then delete the private copy. Runs off the UI thread; reports the outcome when done. */
+    private fun exportToGallery(path: String) {
+        val report: (String) -> Unit = { msg -> ui.post { say(msg) } }
+        Thread {
+            val src = java.io.File(path)
+            if (!src.exists() || src.length() == 0L) { report("Recording stopped (empty, nothing saved)."); return@Thread }
+            try {
+                val values = android.content.ContentValues().apply {
+                    put(android.provider.MediaStore.Video.Media.DISPLAY_NAME, src.name)
+                    put(android.provider.MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(android.provider.MediaStore.Video.Media.RELATIVE_PATH, android.os.Environment.DIRECTORY_DCIM + "/AERORUSH")
+                    put(android.provider.MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val resolver = ctx.contentResolver
+                val uri = resolver.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: run { report("Couldn't save to gallery; recording kept at $path"); return@Thread }
+                resolver.openOutputStream(uri).use { out ->
+                    if (out == null) { report("Couldn't save to gallery; recording kept at $path"); return@Thread }
+                    src.inputStream().use { it.copyTo(out) }
+                }
+                values.clear()
+                values.put(android.provider.MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                src.delete()
+                report("Recording saved to gallery (DCIM/AERORUSH).")
+            } catch (e: Exception) {
+                report("Couldn't save to gallery (${e.message}); recording kept at $path")
+            }
+        }.start()
     }
 
     fun isRecording(): Boolean = sink?.isRecording() ?: false

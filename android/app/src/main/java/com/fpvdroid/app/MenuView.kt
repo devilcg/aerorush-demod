@@ -97,6 +97,10 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
         fun onIsRecording(): Boolean = false
         /** AERORUSH: the analog decoder selection changed. */
         fun onDecoder() {}
+        /** AERORUSH: the field-vs-woven (full resolution) decode toggle changed; needs a retune to take effect. */
+        fun onWoven() {}
+        /** AERORUSH: open the phone's gallery at the saved recordings. */
+        fun onOpenGallery() {}
         fun onUrbDepth() {}
         fun onGogglesSize() {}
         /** A picture switch changed. */
@@ -686,7 +690,12 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             recordButton.text = if (on.onRecord()) "■ Stop recording" else "● Record"
         }
         p.addView(SettingRow(context, "Record to phone",
-            "Save the goggle video as an MP4 on the phone (while the goggles are connected)", recordButton))
+            "Save the goggle video as an MP4 in the gallery (DCIM/AERORUSH), while the goggles are connected", recordButton))
+        p.addView(divider(context))
+        val galleryButton = PillButton(context, "▶ View recordings")
+        galleryButton.layoutParams = LinearLayout.LayoutParams(-2, dpi(44f))
+        galleryButton.setOnClickListener { on.onOpenGallery() }
+        p.addView(SettingRow(context, "Saved videos", "Open the gallery at your saved flight recordings", galleryButton))
         p.addView(divider(context))
         val gFitIdx = when (s.gogglesOutFit) { Settings.CROP -> 1; Settings.STRETCH -> 2; else -> 0 }
         val gFitCode = intArrayOf(Settings.FIT, Settings.CROP, Settings.STRETCH)
@@ -765,6 +774,12 @@ class MenuView(ctx: Context, private val s: Settings, private val on: Listener) 
             s.comb) { s.comb = it })
         p.addView(divider(context))
         p.addView(toggle("Smooth lines", "A steady picture with clean diagonals instead of stair steps", s.smoothLines) { s.smoothLines = it })
+        p.addView(divider(context))
+        // Woven uses both interlaced fields = full vertical resolution (sharp on the goggles at 720p); off uses one
+        // field, which is smoother on fast motion. Its own callback (onWoven) because it needs a retune, not onPicture.
+        p.addView(SettingRow(context, "Full resolution (weave)",
+            "Uses both video fields for full vertical sharpness — best for the goggles. Off: smoother on fast motion",
+            Toggle(context, s.woven) { v -> s.woven = v; on.onWoven() }))
         p.addView(divider(context))
         maxHzRow = toggle("Max screen Hz", MAX_HZ_WORDS, s.maxScreenHz) { s.maxScreenHz = it }
         p.addView(maxHzRow)
