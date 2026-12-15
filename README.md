@@ -5,7 +5,8 @@
      goggles. -->
 # Analog FPV on Wi-Fi SDR — software 5.8 GHz demodulator (AERORUSH demod)
 
-**[한국어 설명 · 하드웨어 구매 리스트 →](README.ko.md)**
+> ## 🇰🇷 한국 사용자 → **[한국어 매뉴얼 · 하드웨어 구매 리스트](README.ko.md)**
+> 프로젝트 설명 · 필요한 장비(RTL8812BU SDR 동글 · USB 3.2 허브 · 고글 연결) · 연결도 · 사용법.
 
 > ## ⚡ Use v0.1.9 or later — major picture-quality upgrade
 > The decoder now **weaves both interlaced video fields into one full-resolution frame**, so the goggles picture is **sharp at 720p** instead of soft. Earlier builds showed a single field — half the vertical resolution; v0.1.9 roughly doubles the vertical detail (measured 3.74× on a real recording).
@@ -19,6 +20,8 @@ card.
 ## 📲 Get the app & fly
 
 **Download the latest Android app:** **[Releases → aerorush-fpv.apk](https://github.com/devilcg/aerorush-demod/releases/latest)**
+
+🇰🇷 한국어 설치·장비·연결 안내는 **[한국어 매뉴얼](README.ko.md)** 을 참고하세요.
 
 > ### ⚠️ Motion break-up — improved in v0.1.8
 > Some setups showed a blocky, "digital"-looking **break-up of the picture during motion**. v0.1.8 makes the stream more robust to it.
