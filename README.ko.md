@@ -22,14 +22,18 @@ FM 복조 → NTSC 동기·라인 → 컬러 → **DJI 고글 2**에 송출(Virt
 
 | 부품 | 설명 | 링크 |
 |---|---|---|
-| **RTL8812BU Wi-Fi SDR 동글** | 5.8GHz 아날로그 영상 수신. **반드시 RTL8812BU 칩**이어야 동작합니다 | [알리익스프레스](https://ko.aliexpress.com/item/1005007123363018.html) |
-| **USB-C 허브** (UGREEN Uno 6-in-1) | 폰 하나에 SDR·고글 동시 연결 + 전원 공급 | [UGREEN](https://kr.ugreen.com/products/uno-6-in-1-usb-c-hub-10gbps-4k60hz-100w) |
+| **RTL8812BU Wi-Fi SDR 동글** | 5.8GHz 아날로그 영상 수신. **반드시 RTL8812BU 칩** + **USB 3.x 연결** 필요 | [알리익스프레스](https://ko.aliexpress.com/item/1005007123363018.html) |
+| **USB-C 허브** (UGREEN Uno 6-in-1) | 폰 하나에 SDR·고글 동시 연결 + 전원. **USB-A 포트가 USB 3.2(10Gbps)** 인 게 핵심 | [UGREEN](https://kr.ugreen.com/products/uno-6-in-1-usb-c-hub-10gbps-4k60hz-100w) |
 | **USB-C ↔ USB-A 케이블** | DJI 고글 2 연결용 (고글 USB-C ↔ 허브 USB-A) | — |
 | **DJI 고글 2 / Integra** | 보유 중인 것으로. **루팅 필요 없음** | — |
 | **안드로이드 폰** | OTG 지원, 안드로이드 11+ | — |
 
-**UGREEN Uno 6-in-1 허브 사양:** USB-A 10Gbps × 2, USB-C 10Gbps × 2, HDMI 4K@60Hz, PD 100W 입력(약 85W 패스스루, 15W는 허브 포트용).
-→ FPV 용도로는 **USB-A 2개**(SDR 동글 + 고글)와 **PD 충전**만 쓰면 됩니다. 꼭 이 모델이 아니어도 **USB-A 2포트 + PD 충전**이 되는 허브면 OK.
+**UGREEN Uno 6-in-1 허브 사양:** USB-A **10Gbps(USB 3.2 Gen 2)** × 2, USB-C 10Gbps × 2, HDMI 4K@60Hz, PD 100W 입력(약 85W 패스스루, 15W는 허브 포트용).
+→ FPV 용도로는 **USB-A 2개**(SDR 동글 + 고글)와 **PD 충전**만 쓰면 됩니다. 꼭 이 모델이 아니어도 되지만 **USB-A가 반드시 USB 3.2(10Gbps)** 여야 해요.
+
+> ⚠️ **USB-A가 USB 3.2(파란색/SS 표시)인지 꼭 확인하세요.** SDR 동글은 40 MS/s IQ 데이터를 받기 때문에
+> **USB 2.0 허브로는 대역폭이 모자라** 영상이 끊기거나 안 나옵니다. "USB 3.0/3.1/3.2", "5Gbps/10Gbps", "SuperSpeed"
+> 표기가 있어야 하고, "USB 2.0"이라고 적힌 저가 허브는 피하세요.
 
 > 💡 왜 허브가 필요한가: 폰 USB-C 포트는 하나인데 **SDR 동글과 고글을 동시에** 꽂아야 하고, 둘 다 전력을 먹어서
 > 폰 배터리만으론 부족할 수 있어요. PD 충전까지 되는 허브로 전원을 받쳐주면 안정적입니다.
