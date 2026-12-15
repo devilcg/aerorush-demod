@@ -5,6 +5,8 @@
      goggles. -->
 # Analog FPV on Wi-Fi SDR — software 5.8 GHz demodulator (AERORUSH demod)
 
+**[한국어 설명 · 하드웨어 구매 리스트 →](README.ko.md)**
+
 > ## ⚡ Use v0.1.9 or later — major picture-quality upgrade
 > The decoder now **weaves both interlaced video fields into one full-resolution frame**, so the goggles picture is **sharp at 720p** instead of soft. Earlier builds showed a single field — half the vertical resolution; v0.1.9 roughly doubles the vertical detail (measured 3.74× on a real recording).
 > **👉 [Download v0.1.9 or later](https://github.com/devilcg/aerorush-demod/releases/latest)** — toggle under *Picture → Full resolution (weave)*.
